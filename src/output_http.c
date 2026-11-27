@@ -4,10 +4,37 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <sys/time.h>
+
+struct timeval timeout = {
+    .tv_sec = 3,
+    .tv_usec = 0
+};
+
+static int send_bytes(int fd, const char *data, size_t length) {
+
+    size_t sent = 0;
+
+    while (sent < length) {
+        ssize_t n = send(fd, data + sent, length - sent, MSG_NOSIGNAL);
+
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+            
+        if (n <= 0) {
+            return -1;
+        }
+
+        sent += (size_t)n;
+    }
+
+    return 0;
+}
 
 static int http_send(const char *data, size_t length) {
-    (void)data;
-    (void)length;
 
     char header[256];
     char response[256];
@@ -23,10 +50,20 @@ static int http_send(const char *data, size_t length) {
     addr.sin_port = htons(8428);
     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
 
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 || setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
+        close(fd);
+        return -1;
+    }
+
     int result = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
 
+    if (result != 0) {
+        close(fd);
+        return -1;
+    }
+
     /* build header */
-    int n = snprintf(header, sizeof(header),
+    int header_length = snprintf(header, sizeof(header),
         "POST /api/v1/import/prometheus HTTP/1.1\r\n"
         "Host: 127.0.0.1:8428\r\n"
         "Content-Type: text/plain\r\n"
@@ -34,29 +71,51 @@ static int http_send(const char *data, size_t length) {
         "Connection: close\r\n"
         "\r\n", length);
 
-    if (n < 0 || (size_t)n >= sizeof(header)) {
+    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
         close(fd);
         return -1;
     }
 
-    /* send data */
-    if (send(fd, header, (size_t)n, MSG_NOSIGNAL) != n || send(fd, data, length, MSG_NOSIGNAL) != (ssize_t)length) {
-        close(fd);
+    /* send header and body data */
+    if (send_bytes(fd, header, (size_t)header_length) != 0 || send_bytes(fd, data, length) != 0) {
 
+        close(fd);
         return -1;
     }
 
     /* response */
-    ssize_t received = recv(fd, response, sizeof(response) - 1, 0);
+    size_t used = 0;
+    response[0] = '\0';
 
-    if (received > 0) {
-        response[received] = '\0';
-        printf("%s\n", response);
+    while (used < sizeof(response) - 1 &&
+        strstr(response, "\r\n") == NULL) {
+
+        ssize_t received = recv(fd, response + used,
+                                sizeof(response) - used - 1, 0);
+
+        if (received < 0 && errno == EINTR)
+            continue;
+
+        if (received <= 0) {
+            close(fd);
+            return -1;
+        }
+
+        used += (size_t)received;
+        response[used] = '\0';
+    }
+
+    int status_code = 0;
+
+    if (strstr(response, "\r\n") != NULL) {
+        sscanf(response, "HTTP/%*s %d", &status_code);
     }
 
     close(fd);
 
-    return received > 0 ? 0 : -1;
+    printf("HTTP Status code: %d\n", status_code);
+
+    return (status_code >= 200 && status_code < 300) ? 0 : -1;
 }
 
 const output_t output_http = {
