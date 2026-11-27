@@ -5,8 +5,7 @@
 #include <unistd.h>
 #include <stdio.h>
 
-static int http_send(const char *data, size_t length)
-{
+static int http_send(const char *data, size_t length) {
     (void)data;
     (void)length;
 

@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <sys/types.h>
+#include <stddef.h>
 
 typedef struct {
     uint64_t fd_size;
@@ -32,9 +33,13 @@ typedef struct {
 typedef struct {
     const char *name;
     size_t offset;
-    uint64_t *target;
+    size_t struct_offset;
     uint64_t multiplier;
+    const char *metric_name;
 } field_desc_t;
+
+extern const field_desc_t fields[];
+extern const size_t field_count;
 
 int procfs_read_status(pid_t pid, procfs_status_t *status);
 
