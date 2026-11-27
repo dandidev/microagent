@@ -3,6 +3,7 @@
 #include <inttypes.h>
 
 #include "procfs.h"
+#include "output.h"
 
 int main(void)
 {
@@ -18,6 +19,14 @@ int main(void)
     printf("Threads: %" PRIu64 "\n", status.threads);
     printf("Valid: 0x%08" PRIx32 "\n", status.valid);
     printf("Struct size: %zu bytes\n", sizeof(status));
+
+    const char data[] = "microagent_rss_bytes 2007040\n";
+
+    if (output->send(data, sizeof(data) -1) == 0) {
+        printf("Connected\n");
+    } else {
+        printf("Connection failed\n");
+    }
 
     return 0;
 }
