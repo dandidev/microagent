@@ -4,6 +4,38 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-int procfs_read_rss(pid_t pid, uint64_t *rss_bytes);
+typedef struct {
+    uint64_t fd_size;
+    uint64_t vm_peak;
+    uint64_t vm_size;
+    uint64_t vm_lck;
+    uint64_t vm_pin;
+    uint64_t vm_hwm;
+    uint64_t vm_rss;
+    uint64_t rss_anon;
+    uint64_t rss_file;
+    uint64_t rss_shmem;
+    uint64_t vm_data;
+    uint64_t vm_stk;
+    uint64_t vm_exe;
+    uint64_t vm_lib;
+    uint64_t vm_pte;
+    uint64_t vm_swap;
+    uint64_t hugetlb_pages;
+    uint64_t threads;
+    uint64_t voluntary_ctxt_switches;
+    uint64_t nonvoluntary_ctxt_switches;
+
+    uint32_t valid;
+} procfs_status_t;
+
+typedef struct {
+    const char *name;
+    size_t offset;
+    uint64_t *target;
+    uint64_t multiplier;
+} field_desc_t;
+
+int procfs_read_status(pid_t pid, procfs_status_t *status);
 
 #endif
