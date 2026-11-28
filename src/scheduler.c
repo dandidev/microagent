@@ -1,17 +1,19 @@
-#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
 
 #include "scheduler.h"
 
 int scheduler_init(scheduler_t *scheduler, uint32_t interval_ms) {
-    if (scheduler == NULL || interval_ms == 0)
+    if (scheduler == NULL || interval_ms == 0) {
         return -1;
+    }
 
     scheduler->interval_ms = interval_ms;
     scheduler->overruns = 0;
     scheduler->missed_cycles = 0;
 
-    if (clock_gettime(CLOCK_MONOTONIC, &scheduler->next) != 0)
+    if (clock_gettime(CLOCK_MONOTONIC, &scheduler->next) != 0) {
         return -1;
+    }
 
     scheduler->next.tv_sec += interval_ms / 1000;
     scheduler->next.tv_nsec += (interval_ms % 1000) * 1000000L;
@@ -27,8 +29,9 @@ int scheduler_init(scheduler_t *scheduler, uint32_t interval_ms) {
 int scheduler_wait_next(scheduler_t *scheduler) {
     struct timespec now;
 
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
         return -1;
+    }
 
     if (now.tv_sec > scheduler->next.tv_sec ||
         (now.tv_sec == scheduler->next.tv_sec &&
@@ -48,7 +51,13 @@ int scheduler_wait_next(scheduler_t *scheduler) {
 
         // Wait until next
 
-        if (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &scheduler->next, NULL) != 0) {
+        int result = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &scheduler->next, NULL);
+
+        if (result == EINTR) {
+            return 0;
+        }
+
+        if (result != 0) {
             return -1;
         }
 

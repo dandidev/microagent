@@ -1,13 +1,31 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <inttypes.h>
+#include <signal.h>
 
 #include "procfs.h"
 #include "encoder.h"
 #include "output.h"
 #include "scheduler.h"
 
+static volatile sig_atomic_t running = 1;
+
+static void handle_signal(int sig) {
+    (void)sig;
+    running = 0;
+}
+
 int main(void) {
+
+    struct sigaction sa = {0};
+
+    sa.sa_handler = handle_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+
+    if (sigaction(SIGINT, &sa, NULL) != 0 || sigaction(SIGTERM, &sa, NULL) != 0) {
+        return 1;
+    }
 
     printf("MicroAgent started\n");
     printf("PID: %ld\n", (long)getpid());
@@ -18,7 +36,6 @@ int main(void) {
     procfs_status_t status;
     
     char buffer[2048];
-    int running = 1;
 
     if (scheduler_init(&scheduler, interval_ms) != 0) {
         return 1;
