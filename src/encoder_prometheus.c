@@ -35,7 +35,7 @@ static int escape_label(const char *source, char *buffer, size_t capacity) {
     return 0;
 }
 
-static int prometheus_encode(const metrics_t *metrics, const metric_source_t *source, char *buffer, size_t capacity) {
+static int prometheus_encode(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source, char *buffer, size_t capacity) {
     size_t used = 0;
     char labels[1100];
     char host[sizeof(source->host) * 2];
@@ -53,25 +53,43 @@ static int prometheus_encode(const metrics_t *metrics, const metric_source_t *so
         return -1;
     }
 
-    for (size_t i = 0; i < METRIC_COUNT; i++) {
-        if (metrics->valid & (1ULL << i)) {
-            const metric_desc_t *desc = &metric_defs[i];
-            uint64_t value = metrics->values[i];
+    for (size_t g = 0; g < group_count; g++) {
+        const metric_group_t *group = groups[g];
 
-            int n;
+        for (size_t i = 0; i < group->count; i++) {
+            if (group->valid & (1ULL << i)) {
+                const metric_desc_t *desc = &group->defs[i];
+                uint64_t value = group->values[i];
 
-            if (desc->unit == METRIC_UNIT_TICKS) {
-                n = snprintf(buffer + used, capacity - used, "microagent_%s%s %" PRIu64 ".%09" PRIu64 "\n", desc->name, labels, 
-                    (uint64_t)(value / 1000000000ULL), (uint64_t)(value % 1000000000ULL));
-            } else {
-                n = snprintf(buffer + used, capacity - used, "microagent_%s%s %" PRIu64 "\n", desc->name, labels, value);
+                int n;
+
+                if (desc->unit == METRIC_UNIT_TICKS) {
+                    n = snprintf(
+                        buffer + used,
+                        capacity - used,
+                        "microagent_%s%s %" PRIu64 ".%09" PRIu64 "\n",
+                        desc->name,
+                        labels,
+                        (uint64_t)(value / 1000000000ULL),
+                        (uint64_t)(value % 1000000000ULL)
+                    );
+                } else {
+                    n = snprintf(
+                        buffer + used,
+                        capacity - used,
+                        "microagent_%s%s %" PRIu64 "\n",
+                        desc->name,
+                        labels,
+                        value
+                    );
+                }
+
+                if (n < 0 || (size_t)n >= capacity - used) {
+                    return -1;
+                }
+
+                used += (size_t)n;
             }
-
-            if (n < 0 || (size_t)n >= capacity - used) {
-                return -1;
-            }
-
-            used += (size_t)n;
         }
     }
 

@@ -8,6 +8,7 @@
 #include "output.h"
 #include "scheduler.h"
 #include "config.h"
+#include "collector.h"
 
 static volatile sig_atomic_t running = 1;
 
@@ -34,13 +35,18 @@ int main(int argc, char **argv) {
 
     config_t config;
     scheduler_t scheduler;
-    metrics_t metrics = {0};
+    const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
     
     char buffer[4096];
 
     if (signals_init() != 0) {
         fprintf(stderr, "Failed to initialize signals\n");
+        return 1;
+    }
+
+    if (collector_count == 0) {
+        fprintf(stderr, "No collectors enabled\n");
         return 1;
     }
 
@@ -86,38 +92,39 @@ int main(int argc, char **argv) {
     }
 
     while (running) {
+        size_t group_count = 0;
 
-        metrics.valid = 0;
+        for (size_t i = 0; i < collector_count; i++) {
+            const collector_t *collector = collectors[i];
 
-        // Collect metrics
-        if (procfs_read_status(config.pid, &metrics) != 0) {
-            fprintf(stderr, "Failed to read process status\n");
-        }
-        if (procfs_read_stat(config.pid, &metrics) != 0) {
-            fprintf(stderr, "Failed to read process stat\n");
-        }
-
-        if (metrics.valid != 0) {
-            if (metrics_normalize(&metrics) != 0) {
-                fprintf(stderr, "Failed to normalize metrics\n");
+            // Collect metrics
+            if (collector->collect(config.pid, collector->group) != 0) {
+                fprintf(stderr, "%s collection failed\n", collector->name);
             } else {
-                // Encode metrics
-                int length = encoder->encode(&metrics, &source, buffer, sizeof(buffer));
-
-                if (length > 0) {
-                    printf("Encoded metrics (%d bytes):\n", length);
-                    printf("%.*s", length, buffer);
-
-                    // Send metrics
-                    if (output->send(buffer, (size_t)length) == 0) {
-                        printf("Metrics sent successfully\n");
-                    } else {
-                        printf("Send failed\n");
-                    }
-
+                if (metrics_normalize(collector->group) != 0) {
+                    fprintf(stderr, "%s normalization failed\n", collector->name);
                 } else {
-                    fprintf(stderr, "Encoding failed or no metrics\n");
+                    groups[group_count++] = collector->group;
                 }
+            }
+        }
+
+        if (group_count > 0) {
+            // Encode metrics
+            int length = encoder->encode(groups, group_count, &source, buffer, sizeof(buffer));
+
+            if (length > 0) {
+                printf("Encoded %d bytes\n", length);
+                printf("%s", buffer);
+
+                // Send metrics
+                if (output->send(buffer, (size_t)length) == 0) {
+                    printf("Metrics sent successfully\n");
+                } else {
+                    fprintf(stderr, "Metrics send failed\n");
+                }
+            } else {
+                fprintf(stderr, "Encoding failed\n");
             }
         }
 

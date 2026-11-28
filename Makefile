@@ -2,13 +2,41 @@ CC = gcc
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Wshadow -O2
 CPPFLAGS = -Iinclude -D_POSIX_C_SOURCE=200809L
 
-TARGET = microagent
-SOURCES = src/main.c src/procfs.c src/output.c src/output_http.c src/encoder.c src/encoder_prometheus.c src/metrics.c src/scheduler.c src/config.c
+WITH_STATUS ?= 1
+WITH_STAT ?= 1
 
-$(TARGET): $(SOURCES) include/procfs.h
+CPPFLAGS += -DWITH_STATUS=$(WITH_STATUS)
+CPPFLAGS += -DWITH_STAT=$(WITH_STAT)
+
+TARGET = microagent
+
+SOURCES = src/main.c \
+          src/procfs.c \
+          src/output.c \
+          src/output_http.c \
+          src/encoder.c \
+          src/encoder_prometheus.c \
+          src/metrics.c \
+          src/scheduler.c \
+          src/config.c \
+          src/collector.c
+
+ifeq ($(WITH_STATUS),1)
+SOURCES += src/collector_status.c
+endif
+
+ifeq ($(WITH_STAT),1)
+SOURCES += src/collector_stat.c
+endif
+
+HEADERS = $(wildcard include/*.h)
+
+$(TARGET): $(SOURCES) $(HEADERS) FORCE
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SOURCES) -o $(TARGET)
 
-.PHONY: clean
+.PHONY: clean FORCE
+
+FORCE:
 
 clean:
 	rm -f $(TARGET)
