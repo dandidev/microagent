@@ -12,13 +12,14 @@ static int prometheus_encode(const metrics_t *metrics, char *buffer, size_t capa
             const metric_desc_t *desc = &metric_defs[i];
             uint64_t value = metrics->values[i];
 
-            if (desc->unit == METRIC_UNIT_KILOBYTES) {
-                value *= 1024;
-            }
+            int n;
 
-            int n = snprintf(buffer + used, capacity - used,
-                            "microagent_%s %" PRIu64 "\n",
-                            desc->name, value);
+            if (desc->unit == METRIC_UNIT_TICKS) {
+                n = snprintf(buffer + used, capacity - used, "microagent_%s %" PRIu64 ".%09" PRIu64 "\n", desc->name, 
+                    (uint64_t)(value / 1000000000ULL), (uint64_t)(value % 1000000000ULL));
+            } else {
+                n = snprintf(buffer + used, capacity - used, "microagent_%s %" PRIu64 "\n", desc->name, value);
+            }
 
             if (n < 0 || (size_t)n >= capacity - used) {
                 return -1;

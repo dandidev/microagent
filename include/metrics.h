@@ -60,4 +60,7 @@ typedef struct {
 
 extern const metric_desc_t metric_defs[METRIC_COUNT];
 
+int metrics_init(void);
+int metrics_normalize(metrics_t *metrics);
+
 #endif

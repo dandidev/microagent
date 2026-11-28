@@ -18,6 +18,8 @@ static void handle_signal(int sig) {
 int main(void) {
 
     struct sigaction sa = {0};
+    long ticks_per_second = sysconf(_SC_CLK_TCK);
+    pid_t pid = 779705; //getpid();
 
     sa.sa_handler = handle_signal;
     sigemptyset(&sa.sa_mask);
@@ -28,7 +30,7 @@ int main(void) {
     }
 
     printf("MicroAgent started\n");
-    printf("PID: %ld\n", (long)getpid());
+    printf("PID: %ld\n", (long)pid);
 
     const uint32_t interval_ms = 1000;
     
@@ -38,6 +40,12 @@ int main(void) {
     char buffer[2048];
 
     if (scheduler_init(&scheduler, interval_ms) != 0) {
+        fprintf(stderr, "Failed to initialize scheduler\n");
+        return 1;
+    }
+
+    if (metrics_init() != 0) {
+        fprintf(stderr, "Failed to initialize metrics\n");
         return 1;
     }
 
@@ -46,27 +54,35 @@ int main(void) {
         metrics.valid = 0;
 
         // Collect metrics
-        if (procfs_read_status(getpid(), &metrics) != 0) {
+        if (procfs_read_status(pid, &metrics) != 0) {
             return 1;
         }
-
-        // Encode metrics
-        int length = encoder->encode(&metrics, buffer, sizeof(buffer));
-
-        if (length > 0) {
-            printf("Encoded metrics (%d bytes):\n", length);
-            printf("%.*s", length, buffer);
-
-            // Send metrics
-            if (output->send(buffer, (size_t)length) == 0) {
-                printf("Metrics sent successfully\n");
-            } else {
-                printf("Send failed\n");
-            }
-
-        } else {
-            fprintf(stderr, "Encoding failed or no metrics\n");
+        if (procfs_read_stat(pid, &metrics) != 0) {
+            fprintf(stderr, "Failed to read process stat\n");
         }
+
+        if (metrics_normalize(&metrics) != 0) {
+            fprintf(stderr, "Failed to normalize metrics\n");
+        } else {
+            // Encode metrics
+            int length = encoder->encode(&metrics, buffer, sizeof(buffer));
+
+            if (length > 0) {
+                printf("Encoded metrics (%d bytes):\n", length);
+                printf("%.*s", length, buffer);
+
+                // Send metrics
+                if (output->send(buffer, (size_t)length) == 0) {
+                    printf("Metrics sent successfully\n");
+                } else {
+                    printf("Send failed\n");
+                }
+
+            } else {
+                fprintf(stderr, "Encoding failed or no metrics\n");
+            }
+        }
+        
 
         if (scheduler_wait_next(&scheduler) != 0) {
             return 1;

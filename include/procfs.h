@@ -38,9 +38,15 @@ typedef struct {
     metric_id_t metric_id;
 } field_desc_t;
 
+typedef struct {
+    size_t position;
+    metric_id_t metric_id;
+} stat_field_desc_t;
+
 extern const field_desc_t fields[];
 extern const size_t field_count;
 
 int procfs_read_status(pid_t pid, metrics_t *metrics);
+int procfs_read_stat(pid_t pid, metrics_t *metrics);
 
 #endif

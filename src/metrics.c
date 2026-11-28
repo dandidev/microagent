@@ -1,4 +1,9 @@
+#include <unistd.h>
+#include <stddef.h>
+
 #include "metrics.h"
+
+static long ticks_per_second;
 
 const metric_desc_t metric_defs[METRIC_COUNT] = {
     [METRIC_FD_SIZE] = {"fd_size", METRIC_VALUE, METRIC_UNIT_NONE},
@@ -28,3 +33,46 @@ const metric_desc_t metric_defs[METRIC_COUNT] = {
     [METRIC_CPU_SYSTEM] = {"cpu_system_seconds_total", METRIC_COUNTER, METRIC_UNIT_TICKS},
     [METRIC_PROCESS_START] = {"process_start_seconds", METRIC_VALUE, METRIC_UNIT_TICKS}
 };
+
+int metrics_init(void) {
+    ticks_per_second = sysconf(_SC_CLK_TCK);
+
+    if (ticks_per_second <= 0) {
+        return -1;
+    }
+
+    return 0;
+}
+
+int metrics_normalize(metrics_t *metrics) {
+    for (size_t i = 0; i < METRIC_COUNT; i++) {
+        if (metrics->valid & (1ULL << i)) {
+            uint64_t value = metrics->values[i];
+
+            switch (metric_defs[i].unit) {
+                case METRIC_UNIT_KILOBYTES:
+                    if (value > UINT64_MAX / 1024) {
+                        return -1;
+                    }
+
+                    metrics->values[i] = value * 1024;
+                    break;
+
+                case METRIC_UNIT_TICKS:
+                    if (ticks_per_second <= 0 ||
+                        value > UINT64_MAX / 1000000000ULL) {
+                        return -1;
+                    }
+
+                    metrics->values[i] =
+                        value * 1000000000ULL / ticks_per_second;
+                    break;
+
+                case METRIC_UNIT_NONE:
+                    break;
+            }
+        }
+    }
+
+    return 0;
+}
