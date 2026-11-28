@@ -33,7 +33,7 @@ int main(void) {
     const uint32_t interval_ms = 1000;
     
     scheduler_t scheduler;
-    procfs_status_t status;
+    metrics_t metrics = {0};
     
     char buffer[2048];
 
@@ -43,13 +43,15 @@ int main(void) {
 
     while (running) {
 
+        metrics.valid = 0;
+
         // Collect metrics
-        if (procfs_read_status(getpid(), &status) != 0) {
+        if (procfs_read_status(getpid(), &metrics) != 0) {
             return 1;
         }
 
         // Encode metrics
-        int length = encoder->encode(&status, buffer, sizeof(buffer));
+        int length = encoder->encode(&metrics, buffer, sizeof(buffer));
 
         if (length > 0) {
             printf("Encoded metrics (%d bytes):\n", length);

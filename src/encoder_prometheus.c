@@ -4,22 +4,27 @@
 #include <stdio.h>
 #include <inttypes.h>
 
-static int prometheus_encode(const procfs_status_t *status, char *buffer, size_t capacity) {
+static int prometheus_encode(const metrics_t *metrics, char *buffer, size_t capacity) {
     size_t used = 0;
 
-    for (size_t i = 0; i < field_count; i++) {
+    for (size_t i = 0; i < METRIC_COUNT; i++) {
+        if (metrics->valid & (1ULL << i)) {
+            const metric_desc_t *desc = &metric_defs[i];
+            uint64_t value = metrics->values[i];
 
-        if (status->valid & (1u << i)) {
+            if (desc->unit == METRIC_UNIT_KILOBYTES) {
+                value *= 1024;
+            }
 
-            const uint64_t *target = (const uint64_t *) ((const unsigned char *)status + fields[i].struct_offset);
-
-            int n = snprintf(buffer + used, capacity - used, "microagent_%s %" PRIu64 "\n", fields[i].metric_name, *target);
+            int n = snprintf(buffer + used, capacity - used,
+                            "microagent_%s %" PRIu64 "\n",
+                            desc->name, value);
 
             if (n < 0 || (size_t)n >= capacity - used) {
                 return -1;
             }
 
-            used += n;
+            used += (size_t)n;
         }
     }
 

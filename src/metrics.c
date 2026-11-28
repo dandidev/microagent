@@ -1,0 +1,30 @@
+#include "metrics.h"
+
+const metric_desc_t metric_defs[METRIC_COUNT] = {
+    [METRIC_FD_SIZE] = {"fd_size", METRIC_VALUE, METRIC_UNIT_NONE},
+    [METRIC_VM_PEAK] = {"vm_peak_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_SIZE] = {"vm_size_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_LCK] = {"vm_lck_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_PIN] = {"vm_pin_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_HWM] = {"vm_hwm_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_RSS] = {"vm_rss_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_RSS_ANON] = {"rss_anon_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_RSS_FILE] = {"rss_file_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_RSS_SHMEM] = {"rss_shmem_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_DATA] = {"vm_data_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_STK] = {"vm_stk_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_EXE] = {"vm_exe_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_LIB] = {"vm_lib_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_PTE] = {"vm_pte_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_VM_SWAP] = {"vm_swap_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_HUGETLB] = {"hugetlb_bytes", METRIC_VALUE, METRIC_UNIT_KILOBYTES},
+    [METRIC_THREADS] = {"threads", METRIC_VALUE, METRIC_UNIT_NONE},
+    [METRIC_VOLUNTARY_CTXT_SWITCHES] = {"voluntary_context_switches", METRIC_COUNTER, METRIC_UNIT_NONE},
+    [METRIC_NONVOLUNTARY_CTXT_SWITCHES] = {"nonvoluntary_context_switches", METRIC_COUNTER, METRIC_UNIT_NONE},
+
+    [METRIC_MINOR_FAULTS] = {"minor_page_faults_total", METRIC_COUNTER, METRIC_UNIT_NONE},
+    [METRIC_MAJOR_FAULTS] = {"major_page_faults_total", METRIC_COUNTER, METRIC_UNIT_NONE},
+    [METRIC_CPU_USER] = {"cpu_user_seconds_total", METRIC_COUNTER, METRIC_UNIT_TICKS},
+    [METRIC_CPU_SYSTEM] = {"cpu_system_seconds_total", METRIC_COUNTER, METRIC_UNIT_TICKS},
+    [METRIC_PROCESS_START] = {"process_start_seconds", METRIC_VALUE, METRIC_UNIT_TICKS}
+};

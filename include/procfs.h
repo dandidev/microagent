@@ -5,6 +5,8 @@
 #include <sys/types.h>
 #include <stddef.h>
 
+#include "metrics.h"
+
 typedef struct {
     uint64_t fd_size;
     uint64_t vm_peak;
@@ -32,15 +34,13 @@ typedef struct {
 
 typedef struct {
     const char *name;
-    size_t offset;
-    size_t struct_offset;
-    uint64_t multiplier;
-    const char *metric_name;
+    size_t length;
+    metric_id_t metric_id;
 } field_desc_t;
 
 extern const field_desc_t fields[];
 extern const size_t field_count;
 
-int procfs_read_status(pid_t pid, procfs_status_t *status);
+int procfs_read_status(pid_t pid, metrics_t *metrics);
 
 #endif
