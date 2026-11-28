@@ -54,6 +54,7 @@ MicroAgent uses a modular collector architecture. Each collector can be independ
 |---|---|---:|---|
 | Status | `/proc/[pid]/status` | 20 | `WITH_STATUS` |
 | Stat | `/proc/[pid]/stat` | 5 | `WITH_STAT` |
+| IO | `/proc/[pid]/io` | 7 | `WITH_IO` |
 
 All collectors are enabled by default.
 
@@ -64,6 +65,7 @@ All collectors are enabled by default.
 | `make` | All collectors |
 | `make WITH_STATUS=0` | Stat only |
 | `make WITH_STAT=0` | Status only |
+| `make WITH_IO=0` | Status and Stat |
 
 Disabled collectors are completely excluded from compilation, reducing binary size and memory requirements.
 
@@ -77,12 +79,16 @@ Building without any collectors is supported for binary size measurements, but t
 
 Measured on x86_64 Linux using GCC with `-O2`:
 
-| Configuration | Binary size |
-|---|---:|
-| All collectors | 32,072 bytes |
-| Status only | 27,648 bytes |
-| Stat only | 23,496 bytes |
-| No collectors | 23,136 bytes |
+| Status | Stat | IO | Binary size |
+|---|---|---|---:|
+| Disabled | Disabled | Disabled | 23,136 bytes |
+| Disabled | Disabled | Enabled | 27,624 bytes |
+| Disabled | Enabled | Disabled | 23,496 bytes |
+| Disabled | Enabled | Enabled | 27,952 bytes |
+| Enabled | Disabled | Disabled | 31,744 bytes |
+| Enabled | Disabled | Enabled | 32,016 bytes |
+| Enabled | Enabled | Disabled | 32,072 bytes |
+| Enabled | Enabled | Enabled | 32,344 bytes |
 
 Actual binary size may vary depending on the target architecture, compiler and toolchain.
 

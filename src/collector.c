@@ -8,6 +8,10 @@
 #include "collector_stat.h"
 #endif
 
+#if WITH_IO
+#include "collector_io.h"
+#endif
+
 const collector_t *const collectors[] = {
 #if WITH_STATUS
     &collector_status,
@@ -15,6 +19,10 @@ const collector_t *const collectors[] = {
 
 #if WITH_STAT
     &collector_stat,
+#endif
+
+#if WITH_IO
+    &collector_io,
 #endif
 
     NULL

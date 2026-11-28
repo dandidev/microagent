@@ -4,9 +4,11 @@ CPPFLAGS = -Iinclude -D_POSIX_C_SOURCE=200809L
 
 WITH_STATUS ?= 1
 WITH_STAT ?= 1
+WITH_IO ?= 1
 
 CPPFLAGS += -DWITH_STATUS=$(WITH_STATUS)
 CPPFLAGS += -DWITH_STAT=$(WITH_STAT)
+CPPFLAGS += -DWITH_IO=$(WITH_IO)
 
 TARGET = microagent
 
@@ -27,6 +29,10 @@ endif
 
 ifeq ($(WITH_STAT),1)
 SOURCES += src/collector_stat.c
+endif
+
+ifeq ($(WITH_IO),1)
+SOURCES += src/collector_io.c
 endif
 
 HEADERS = $(wildcard include/*.h)
