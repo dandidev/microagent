@@ -3,7 +3,7 @@ CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O2
 CPPFLAGS = -Iinclude
 
 TARGET = microagent
-SOURCES = src/main.c src/procfs.c src/output.c src/output_http.c src/encoder.c src/encoder_prometheus.c
+SOURCES = src/main.c src/procfs.c src/output.c src/output_http.c src/encoder.c src/encoder_prometheus.c include/scheduler.h src/scheduler.c
 
 $(TARGET): $(SOURCES) include/procfs.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SOURCES) -o $(TARGET)
