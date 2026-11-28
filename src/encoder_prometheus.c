@@ -4,8 +4,54 @@
 #include <stdio.h>
 #include <inttypes.h>
 
-static int prometheus_encode(const metrics_t *metrics, char *buffer, size_t capacity) {
+static int escape_label(const char *source, char *buffer, size_t capacity) {
     size_t used = 0;
+
+    while (*source != '\0') {
+        char c = *source++;
+
+        if (c == '"' || c == '\\' || c == '\n') {
+            if (capacity - used < 3) {
+                return -1;
+            }
+
+            buffer[used++] = '\\';
+            buffer[used++] = (c == '\n') ? 'n' : c;
+        } else {
+            if (capacity - used < 2) {
+                return -1;
+            }
+
+            buffer[used++] = c;
+        }
+    }
+
+    if (used >= capacity) {
+        return -1;
+    }
+
+    buffer[used] = '\0';
+
+    return 0;
+}
+
+static int prometheus_encode(const metrics_t *metrics, const metric_source_t *source, char *buffer, size_t capacity) {
+    size_t used = 0;
+    char labels[1100];
+    char host[sizeof(source->host) * 2];
+    char process[sizeof(source->process) * 2];
+
+    if (escape_label(source->host, host, sizeof(host)) != 0 ||
+        escape_label(source->process, process, sizeof(process)) != 0) {
+        return -1;
+    }
+
+    int label_length = snprintf(labels, sizeof(labels), "{host=\"%s\",process=\"%s\",pid=\"%d\"}", source->host, source->process, (int)source->pid);
+
+    if (label_length < 0 ||
+        (size_t)label_length >= sizeof(labels)) {
+        return -1;
+    }
 
     for (size_t i = 0; i < METRIC_COUNT; i++) {
         if (metrics->valid & (1ULL << i)) {
@@ -15,10 +61,10 @@ static int prometheus_encode(const metrics_t *metrics, char *buffer, size_t capa
             int n;
 
             if (desc->unit == METRIC_UNIT_TICKS) {
-                n = snprintf(buffer + used, capacity - used, "microagent_%s %" PRIu64 ".%09" PRIu64 "\n", desc->name, 
+                n = snprintf(buffer + used, capacity - used, "microagent_%s%s %" PRIu64 ".%09" PRIu64 "\n", desc->name, labels, 
                     (uint64_t)(value / 1000000000ULL), (uint64_t)(value % 1000000000ULL));
             } else {
-                n = snprintf(buffer + used, capacity - used, "microagent_%s %" PRIu64 "\n", desc->name, value);
+                n = snprintf(buffer + used, capacity - used, "microagent_%s%s %" PRIu64 "\n", desc->name, labels, value);
             }
 
             if (n < 0 || (size_t)n >= capacity - used) {

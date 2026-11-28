@@ -18,7 +18,6 @@ static void handle_signal(int sig) {
 int main(void) {
 
     struct sigaction sa = {0};
-    long ticks_per_second = sysconf(_SC_CLK_TCK);
     pid_t pid = 779705; //getpid();
 
     sa.sa_handler = handle_signal;
@@ -36,8 +35,23 @@ int main(void) {
     
     scheduler_t scheduler;
     metrics_t metrics = {0};
+    metric_source_t source = {0};
     
-    char buffer[2048];
+    char buffer[4096];
+
+    if (metric_source_init(&source, pid) != 0) {
+        fprintf(stderr, "Failed to initialize metric source\n");
+        return 1;
+    }
+
+    if (procfs_read_comm(source.pid, source.process, sizeof(source.process)) != 0) {
+        fprintf(stderr, "Failed to read process name\n");
+        return 1;
+    }
+
+    printf("Host: %s\n", source.host);
+    printf("Process: %s\n", source.process);
+    printf("PID: %d\n", (int)source.pid);
 
     if (scheduler_init(&scheduler, interval_ms) != 0) {
         fprintf(stderr, "Failed to initialize scheduler\n");
@@ -65,7 +79,7 @@ int main(void) {
             fprintf(stderr, "Failed to normalize metrics\n");
         } else {
             // Encode metrics
-            int length = encoder->encode(&metrics, buffer, sizeof(buffer));
+            int length = encoder->encode(&metrics, &source, buffer, sizeof(buffer));
 
             if (length > 0) {
                 printf("Encoded metrics (%d bytes):\n", length);

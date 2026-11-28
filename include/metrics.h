@@ -2,6 +2,7 @@
 #define METRICS_H
 
 #include <stdint.h>
+#include <sys/types.h>
 
 typedef enum {
     METRIC_FD_SIZE,
@@ -60,7 +61,14 @@ typedef struct {
 
 extern const metric_desc_t metric_defs[METRIC_COUNT];
 
+typedef struct {
+    char host[256];
+    char process[256];
+    pid_t pid;
+} metric_source_t;
+
 int metrics_init(void);
 int metrics_normalize(metrics_t *metrics);
+int metric_source_init(metric_source_t *source, pid_t pid);
 
 #endif

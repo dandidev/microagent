@@ -76,3 +76,20 @@ int metrics_normalize(metrics_t *metrics) {
 
     return 0;
 }
+
+int metric_source_init(metric_source_t *source, pid_t pid) {
+    if (source == NULL || pid <= 0) {
+        return -1;
+    }
+
+    source->pid = pid;
+
+    if (gethostname(source->host, sizeof(source->host)) != 0) {
+        return -1;
+    }
+
+    source->host[sizeof(source->host) - 1] = '\0';
+    source->process[0] = '\0';
+
+    return 0;
+}

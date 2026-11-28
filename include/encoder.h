@@ -6,7 +6,7 @@
 
 typedef struct {
     const char *name;
-    int (*encode)(const metrics_t *metrics, char *buffer, size_t capacity);
+    int (*encode)(const metrics_t *metrics, const metric_source_t *source, char *buffer, size_t capacity);
 } encoder_t;
 
 extern const encoder_t *encoder;
