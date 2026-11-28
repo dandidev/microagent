@@ -7,6 +7,7 @@
 #include "encoder.h"
 #include "output.h"
 #include "scheduler.h"
+#include "config.h"
 
 static volatile sig_atomic_t running = 1;
 
@@ -15,10 +16,9 @@ static void handle_signal(int sig) {
     running = 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
 
     struct sigaction sa = {0};
-    pid_t pid = 779705; //getpid();
 
     sa.sa_handler = handle_signal;
     sigemptyset(&sa.sa_mask);
@@ -28,10 +28,20 @@ int main(void) {
         return 1;
     }
 
-    printf("MicroAgent started\n");
-    printf("PID: %ld\n", (long)pid);
+    config_t config;
 
-    const uint32_t interval_ms = 1000;
+    if (config_init(&config) != 0) {
+        fprintf(stderr, "Failed to initialize configuration\n");
+        return 1;
+    }
+
+    if (config_parse(&config, argc, argv) != 0) {
+        fprintf(stderr, "Invalid configuration arguments\n");
+        return 1;
+    }
+
+    printf("MicroAgent started\n");
+    printf("PID: %ld\n", (long)config.pid);
     
     scheduler_t scheduler;
     metrics_t metrics = {0};
@@ -39,7 +49,7 @@ int main(void) {
     
     char buffer[4096];
 
-    if (metric_source_init(&source, pid) != 0) {
+    if (metric_source_init(&source, config.pid) != 0) {
         fprintf(stderr, "Failed to initialize metric source\n");
         return 1;
     }
@@ -53,7 +63,7 @@ int main(void) {
     printf("Process: %s\n", source.process);
     printf("PID: %d\n", (int)source.pid);
 
-    if (scheduler_init(&scheduler, interval_ms) != 0) {
+    if (scheduler_init(&scheduler, config.interval_ms) != 0) {
         fprintf(stderr, "Failed to initialize scheduler\n");
         return 1;
     }
@@ -63,15 +73,20 @@ int main(void) {
         return 1;
     }
 
+    if (output->init(config.host, config.port) != 0) {
+        fprintf(stderr, "Failed to initialize output\n");
+        return 1;
+    }
+
     while (running) {
 
         metrics.valid = 0;
 
         // Collect metrics
-        if (procfs_read_status(pid, &metrics) != 0) {
+        if (procfs_read_status(config.pid, &metrics) != 0) {
             return 1;
         }
-        if (procfs_read_stat(pid, &metrics) != 0) {
+        if (procfs_read_stat(config.pid, &metrics) != 0) {
             fprintf(stderr, "Failed to read process stat\n");
         }
 

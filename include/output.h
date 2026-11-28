@@ -2,9 +2,11 @@
 #define MICROAGENT_OUTPUT_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct {
     const char *name;
+    int (*init)(const char *host, uint16_t port);
     int (*send)(const char *data, size_t length);
 } output_t;
 

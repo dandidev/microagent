@@ -13,6 +13,28 @@ struct timeval timeout = {
     .tv_usec = 0
 };
 
+static struct sockaddr_in addr;
+static char host_header[64];
+
+static int http_init(const char *host, uint16_t port) {
+    
+    addr = (struct sockaddr_in){0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+
+    if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
+        return -1;
+    }
+
+    int length = snprintf(host_header, sizeof(host_header), "Host: %s:%u\r\n", host, (unsigned int)port);
+
+    if (length < 0 || (size_t)length >= sizeof(host_header)) {
+        return -1;
+    }
+
+    return 0;
+}
+
 static int send_bytes(int fd, const char *data, size_t length) {
 
     size_t sent = 0;
@@ -41,14 +63,9 @@ static int http_send(const char *data, size_t length) {
 
     int fd = socket(AF_INET, SOCK_STREAM, 0);
 
-    if (fd < 0)
+    if (fd < 0) {
         return -1;
-
-    struct sockaddr_in addr = {0};
-
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(8428);
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    }
 
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 || setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
         close(fd);
@@ -64,12 +81,12 @@ static int http_send(const char *data, size_t length) {
 
     /* build header */
     int header_length = snprintf(header, sizeof(header),
-        "POST /api/v1/import/prometheus HTTP/1.1\r\n"
-        "Host: 127.0.0.1:8428\r\n"
+        "POST /api/v1/import/prometheus HTTP/1.1\r\n" 
+        "%s"
         "Content-Type: text/plain\r\n"
         "Content-Length: %zu\r\n"
         "Connection: close\r\n"
-        "\r\n", length);
+        "\r\n", host_header, length);
 
     if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
         close(fd);
@@ -120,6 +137,7 @@ static int http_send(const char *data, size_t length) {
 
 const output_t output_http = {
     .name = "http",
+    .init = http_init,
     .send = http_send
 };
 
