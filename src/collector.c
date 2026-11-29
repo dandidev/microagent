@@ -12,6 +12,10 @@
 #include "collector_io.h"
 #endif
 
+#if WITH_FD
+#include "collector_fd.h"
+#endif
+
 const collector_t *const collectors[] = {
 #if WITH_STATUS
     &collector_status,
@@ -23,6 +27,10 @@ const collector_t *const collectors[] = {
 
 #if WITH_IO
     &collector_io,
+#endif
+
+#if WITH_FD
+    &collector_fd,
 #endif
 
     NULL

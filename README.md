@@ -55,6 +55,7 @@ MicroAgent uses a modular collector architecture. Each collector can be independ
 | Status | `/proc/[pid]/status` | 20 | `WITH_STATUS` |
 | Stat | `/proc/[pid]/stat` | 5 | `WITH_STAT` |
 | IO | `/proc/[pid]/io` | 7 | `WITH_IO` |
+| FD | `/proc/[pid]/fd` | 1 | `WITH_FD` |
 
 All collectors are enabled by default.
 
@@ -66,6 +67,7 @@ All collectors are enabled by default.
 | `make WITH_STATUS=0` | Stat only |
 | `make WITH_STAT=0` | Status only |
 | `make WITH_IO=0` | Status and Stat |
+| `make WITH_FD=0` | Status, Stat and IO |
 
 Disabled collectors are completely excluded from compilation, reducing binary size and memory requirements.
 
@@ -79,18 +81,68 @@ Building without any collectors is supported for binary size measurements, but t
 
 Measured on x86_64 Linux using GCC with `-O2`:
 
-| Status | Stat | IO | Binary size |
-|---|---|---|---:|
-| Disabled | Disabled | Disabled | 23,136 bytes |
-| Disabled | Disabled | Enabled | 27,624 bytes |
-| Disabled | Enabled | Disabled | 23,496 bytes |
-| Disabled | Enabled | Enabled | 27,952 bytes |
-| Enabled | Disabled | Disabled | 31,744 bytes |
-| Enabled | Disabled | Enabled | 32,016 bytes |
-| Enabled | Enabled | Disabled | 32,072 bytes |
-| Enabled | Enabled | Enabled | 32,344 bytes |
+| Status | Stat | IO | FD | Binary size |
+|---|---|---|---|---:|
+| Disabled | Disabled | Disabled | Disabled | 23,136 bytes |
+| Disabled | Disabled | Disabled | Enabled | 27,640 bytes |
+| Disabled | Disabled | Enabled | Disabled | 27,624 bytes |
+| Disabled | Disabled | Enabled | Enabled | 28,032 bytes |
+| Disabled | Enabled | Disabled | Disabled | 23,496 bytes |
+| Disabled | Enabled | Disabled | Enabled | 28,008 bytes |
+| Disabled | Enabled | Enabled | Disabled | 27,952 bytes |
+| Disabled | Enabled | Enabled | Enabled | 28,368 bytes |
+| Enabled | Disabled | Disabled | Disabled | 31,744 bytes |
+| Enabled | Disabled | Disabled | Enabled | 32,152 bytes |
+| Enabled | Disabled | Enabled | Disabled | 32,016 bytes |
+| Enabled | Disabled | Enabled | Enabled | 32,432 bytes |
+| Enabled | Enabled | Disabled | Disabled | 32,072 bytes |
+| Enabled | Enabled | Disabled | Enabled | 32,488 bytes |
+| Enabled | Enabled | Enabled | Disabled | 32,344 bytes |
+| Enabled | Enabled | Enabled | Enabled | 36,856 bytes |
 
 Actual binary size may vary depending on the target architecture, compiler and toolchain.
+
+### Collector Documentation
+
+MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
+
+#### `WITH_STATUS`
+
+Collects process memory usage, thread count, file descriptor table capacity and context switch counters.
+
+- Data source: `/proc/[pid]/status`
+- Metrics: 20
+- Documentation: [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)
+
+#### `WITH_STAT`
+
+Collects CPU time, minor and major page faults, and process start time relative to system boot.
+
+- Data source: `/proc/[pid]/stat`
+- Metrics: 5
+- Documentation: [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
+
+#### `WITH_IO`
+
+Collects process I/O statistics, including transferred bytes, read and write system calls, storage I/O and cancelled writes.
+
+- Data source: `/proc/[pid]/io`
+- Metrics: 7
+- Documentation: [proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html)
+
+#### `WITH_FD`
+
+Collects the number of open file descriptors, including files, sockets and pipes.
+
+- Data source: `/proc/[pid]/fd`
+- Metrics: 1
+- Documentation: [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)
+
+### Linux Kernel Reference
+
+For more information about the underlying data sources, see the official [Linux Kernel `/proc` Filesystem Documentation](https://www.kernel.org/doc/html/latest/filesystems/proc.html).
+
+Metric availability may depend on the Linux kernel version, kernel configuration and process access permissions.
 
 ## Development Status
 
