@@ -12,6 +12,7 @@ int config_init(config_t *config) {
     }
 
     config->pid = getpid();
+    config->process[0] = '\0';
     config->interval_ms = 1000;
     config->port = 8428;
 
@@ -21,8 +22,17 @@ int config_init(config_t *config) {
 }
 
 int config_parse(config_t *config, int argc, char **argv) {
+    bool pid_specified = false;
+    bool process_specified = false;
+
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--pid") == 0) {
+            if (process_specified) {
+                return -1;
+            }
+
+            pid_specified = true;
+
             if (i + 1 >= argc) {
                 return -1;
             }
@@ -85,6 +95,28 @@ int config_parse(config_t *config, int argc, char **argv) {
             }
 
             config->port = (uint16_t)value;
+
+        } else if (strcmp(argv[i], "--process") == 0) {
+            if (pid_specified) {
+                return -1;
+            }
+
+            process_specified = true;
+            
+            if (i + 1 >= argc) {
+                return -1;
+            }
+
+            i++;
+
+            size_t length = strlen(argv[i]);
+
+            if (length == 0 || length >= sizeof(config->process)) {
+                return -1;
+            }
+
+            memcpy(config->process, argv[i], length + 1);
+            config->pid = 0;
         } else {
             return -1;
         }

@@ -35,7 +35,8 @@ Monitor a specific process with a custom configuration:
 
 | Argument | Description | Default |
 |---|---|---|
-| `--pid` | Target process ID | MicroAgent PID |
+| `--pid <pid>` | Monitor a specific process instance. Exit when the process terminates. | Own PID |
+| `--process <name>` | Monitor a process by name, with automatic discovery and rediscovery after termination. | Not set |
 | `--interval` | Sampling interval in milliseconds | `1000` |
 | `--host` | Destination IPv4 address | `127.0.0.1` |
 | `--port` | Destination HTTP port | `8428` |
@@ -58,6 +59,38 @@ MicroAgent uses a modular collector architecture. Each collector can be independ
 | FD | `/proc/[pid]/fd` | 1 | `WITH_FD` |
 
 All collectors are enabled by default.
+
+### Process Monitoring Modes
+
+MicroAgent supports two process monitoring modes.
+
+#### PID-based monitoring
+
+```bash
+./microagent --pid 1234
+```
+
+Monitors a specific process instance. The process start time is verified to detect PID reuse. MicroAgent exits when the monitored process terminates.
+
+#### Name-based monitoring
+
+```bash
+./microagent --process myapp
+```
+
+Monitors an application by its exact process name (`/proc/[pid]/comm`).
+
+- If no matching process exists, MicroAgent waits.
+- If exactly one matching process is found, monitoring starts.
+- If multiple matching processes are found during discovery, MicroAgent waits until a unique match is available.
+- If the monitored process terminates, MicroAgent automatically searches for a new matching process.
+- Zombie and dead processes are excluded.
+
+Process discovery is performed only when no valid monitored process is available, minimizing monitoring overhead.
+
+The `--pid` and `--process` arguments are mutually exclusive. If neither is specified, MicroAgent monitors itself.
+
+Note: Linux process names obtained from `/proc/[pid]/comm` are limited to 15 bytes, excluding the terminating null byte.
 
 ### Build Configuration
 

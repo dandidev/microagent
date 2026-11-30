@@ -1,14 +1,15 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <signal.h>
+#include <string.h>
 //#include <inttypes.h>
 
-#include "procfs.h"
 #include "encoder.h"
 #include "output.h"
 #include "scheduler.h"
 #include "config.h"
 #include "collector.h"
+#include "process.h"
 
 static volatile sig_atomic_t running = 1;
 
@@ -34,6 +35,7 @@ static int signals_init(void) {
 int main(int argc, char **argv) {
 
     config_t config;
+    process_t process;
     scheduler_t scheduler;
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
@@ -60,15 +62,17 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (metric_source_init(&source, config.pid) != 0) {
+    if (process_init(&process, config.pid, config.process) != 0) {
+        fprintf(stderr, "Process initialization failed\n");
+        return 1;
+    }
+
+    if (metric_source_init(&source, process.pid) != 0) {
         fprintf(stderr, "Failed to initialize metric source\n");
         return 1;
     }
 
-    if (procfs_read_comm(source.pid, source.process, sizeof(source.process)) != 0) {
-        fprintf(stderr, "Failed to read process name\n");
-        return 1;
-    }
+    strcpy(source.process, process.name);
 
     if (metrics_init() != 0) {
         fprintf(stderr, "Failed to initialize metrics\n");
@@ -83,7 +87,13 @@ int main(int argc, char **argv) {
     printf("MicroAgent started\n");
     printf("Host: %s\n", source.host);
     printf("Process: %s\n", source.process);
-    printf("PID: %d\n", (int)source.pid);
+
+    if (process.by_name) {
+        printf("Monitoring mode: process name\n");
+    } else {
+        printf("Monitoring mode: PID\n");
+        printf("PID: %ld\n", (long)process.pid);
+    }
 
     // Initialize scheduler
     if (scheduler_init(&scheduler, config.interval_ms) != 0) {
@@ -92,13 +102,40 @@ int main(int argc, char **argv) {
     }
 
     while (running) {
+        if (!process_is_alive(&process)) {
+            if (process.pid > 0) {
+                printf("Process lost: PID %ld\n", (long)process.pid);
+            }
+
+            if (!process.by_name) {
+                fprintf(stderr, "Process terminated\n");
+                break;
+            }
+
+            process.pid = 0;
+            source.pid = 0;
+
+            if (process_discover(&process) != 0) {
+                if (scheduler_wait_next(&scheduler) != 0) {
+                    return 1;
+                }
+
+                continue;
+            }
+
+            source.pid = process.pid;
+
+            printf("Process discovered: %s (PID: %ld)\n",
+                process.name, (long)process.pid);
+        }
+
         size_t group_count = 0;
 
         for (size_t i = 0; i < collector_count; i++) {
             const collector_t *collector = collectors[i];
 
             // Collect metrics
-            if (collector->collect(config.pid, collector->group) != 0) {
+            if (collector->collect(process.pid, collector->group) != 0) {
                 fprintf(stderr, "%s collection failed\n", collector->name);
             } else {
                 if (metrics_normalize(collector->group) != 0) {
@@ -109,7 +146,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (group_count > 0) {
+        if (group_count > 0 && process_is_alive(&process)) {
             // Encode metrics
             int length = encoder->encode(groups, group_count, &source, buffer, sizeof(buffer));
 

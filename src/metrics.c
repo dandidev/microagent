@@ -54,7 +54,7 @@ int metrics_normalize(metric_group_t *group) {
 }
 
 int metric_source_init(metric_source_t *source, pid_t pid) {
-    if (source == NULL || pid <= 0) {
+    if (source == NULL || pid < 0) {
         return -1;
     }
 
