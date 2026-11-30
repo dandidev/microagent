@@ -98,6 +98,7 @@ int main(int argc, char **argv) {
     // Initialize scheduler
     if (scheduler_init(&scheduler, config.interval_ms) != 0) {
         fprintf(stderr, "Failed to initialize scheduler\n");
+        output->cleanup();
         return 1;
     }
 
@@ -117,6 +118,7 @@ int main(int argc, char **argv) {
 
             if (process_discover(&process) != 0) {
                 if (scheduler_wait_next(&scheduler) != 0) {
+                    output->cleanup();
                     return 1;
                 }
 
@@ -166,11 +168,14 @@ int main(int argc, char **argv) {
         }
 
         if (scheduler_wait_next(&scheduler) != 0) {
+            output->cleanup();
             return 1;
         }
 
         //printf("Overruns: %" PRIu64 ", missed: %" PRIu64 "\n", scheduler.overruns, scheduler.missed_cycles);
     }
+
+    output->cleanup();
 
     return 0;
 }

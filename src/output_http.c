@@ -5,19 +5,58 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <sys/time.h>
 
-struct timeval timeout = {
+static const struct timeval timeout = {
     .tv_sec = 3,
     .tv_usec = 0
 };
 
 static struct sockaddr_in addr;
 static char host_header[64];
+static int sockfd = -1;
+
+static void http_disconnect(void) {
+    if (sockfd >= 0) {
+        close(sockfd);
+        sockfd = -1;
+    }
+}
+
+static int http_connect(void) {
+    if (sockfd >= 0) {
+        return 0;
+    }
+
+    sockfd = socket(AF_INET, SOCK_STREAM, 0);
+
+    if (sockfd < 0) {
+        return -1;
+    }
+
+    if (setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO,
+                   &timeout, sizeof(timeout)) != 0 ||
+        setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO,
+                   &timeout, sizeof(timeout)) != 0) {
+        http_disconnect();
+        return -1;
+    }
+
+    if (connect(sockfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        http_disconnect();
+        return -1;
+    }
+
+    printf("HTTP connected\n");
+
+    return 0;
+}
 
 static int http_init(const char *host, uint16_t port) {
-    
+    http_disconnect();
+
     addr = (struct sockaddr_in){0};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
@@ -36,7 +75,6 @@ static int http_init(const char *host, uint16_t port) {
 }
 
 static int send_bytes(int fd, const char *data, size_t length) {
-
     size_t sent = 0;
 
     while (sent < length) {
@@ -45,7 +83,7 @@ static int send_bytes(int fd, const char *data, size_t length) {
         if (n < 0 && errno == EINTR) {
             continue;
         }
-            
+
         if (n <= 0) {
             return -1;
         }
@@ -56,89 +94,154 @@ static int send_bytes(int fd, const char *data, size_t length) {
     return 0;
 }
 
-static int http_send(const char *data, size_t length) {
-
-    char header[256];
-    char response[256];
-
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-
-    if (fd < 0) {
-        return -1;
-    }
-
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 || setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
-        close(fd);
-        return -1;
-    }
-
-    int result = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
-
-    if (result != 0) {
-        close(fd);
-        return -1;
-    }
-
-    /* build header */
-    int header_length = snprintf(header, sizeof(header),
-        "POST /api/v1/import/prometheus HTTP/1.1\r\n" 
-        "%s"
-        "Content-Type: text/plain\r\n"
-        "Content-Length: %zu\r\n"
-        "Connection: close\r\n"
-        "\r\n", host_header, length);
-
-    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
-        close(fd);
-        return -1;
-    }
-
-    /* send header and body data */
-    if (send_bytes(fd, header, (size_t)header_length) != 0 || send_bytes(fd, data, length) != 0) {
-
-        close(fd);
-        return -1;
-    }
-
-    /* response */
+static int receive_response(void) {
+    char response[2048];
     size_t used = 0;
+    char *header_end = NULL;
+
     response[0] = '\0';
 
-    while (used < sizeof(response) - 1 &&
-        strstr(response, "\r\n") == NULL) {
+    /* Read the complete HTTP response header */
+    while (used < sizeof(response) - 1) {
+        ssize_t received = recv(sockfd, response + used, sizeof(response) - used - 1, 0);
 
-        ssize_t received = recv(fd, response + used,
-                                sizeof(response) - used - 1, 0);
-
-        if (received < 0 && errno == EINTR)
+        if (received < 0 && errno == EINTR) {
             continue;
+        }
 
         if (received <= 0) {
-            close(fd);
+            http_disconnect();
             return -1;
         }
 
         used += (size_t)received;
         response[used] = '\0';
+
+        header_end = strstr(response, "\r\n\r\n");
+
+        if (header_end != NULL) {
+            break;
+        }
+    }
+
+    if (header_end == NULL) {
+        http_disconnect();
+        return -1;
     }
 
     int status_code = 0;
+    int major = 0;
+    int minor = 0;
 
-    if (strstr(response, "\r\n") != NULL) {
-        sscanf(response, "HTTP/%*s %d", &status_code);
+    if (sscanf(response, "HTTP/%d.%d %d", &major, &minor, &status_code) != 3) {
+        http_disconnect();
+        return -1;
     }
-
-    close(fd);
 
     printf("HTTP Status code: %d\n", status_code);
 
-    return (status_code >= 200 && status_code < 300) ? 0 : -1;
+    /* Reuse only bodyless HTTP/1.1 204 responses */
+    if (major != 1 || minor != 1 || status_code != 204 || header_end + 4 != response + used) {
+        http_disconnect();
+
+        return (status_code >= 200 && status_code < 300) ? 0 : -1;
+    }
+
+    /* Inspect response headers */
+    char *line = strstr(response, "\r\n") + 2;
+
+    while (line < header_end) {
+        char *end = strstr(line, "\r\n");
+
+        if (end == NULL) {
+            http_disconnect();
+            return -1;
+        }
+
+        *end = '\0';
+
+        char *colon = strchr(line, ':');
+
+        if (colon == NULL) {
+            http_disconnect();
+            return -1;
+        }
+
+        *colon = '\0';
+
+        if (strcasecmp(line, "Connection") == 0) {
+            char *value = colon + 1;
+
+            while (*value != '\0') {
+                while (*value == ' ' || *value == '\t' || *value == ',') {
+                    value++;
+                }
+
+                char *token = value;
+
+                while (*value != '\0' && *value != ',' && *value != ' ' && *value != '\t') {
+                    value++;
+                }
+
+                if (value - token == 5 &&
+                    strncasecmp(token, "close", 5) == 0) {
+                    http_disconnect();
+                    return 0;
+                }
+            }
+        }
+
+        if (strcasecmp(line, "Transfer-Encoding") == 0 || strcasecmp(line, "Content-Length") == 0) {
+            http_disconnect();
+            return 0;
+        }
+
+        line = end + 2;
+    }
+
+    return 0;
+}
+
+static int http_send(const char *data, size_t length) {
+    if (data == NULL || length == 0) {
+        return -1;
+    }
+
+    char header[256];
+
+    /* Build HTTP request header */
+    int header_length = snprintf(header, sizeof(header),
+        "POST /api/v1/import/prometheus HTTP/1.1\r\n"
+        "%s"
+        "Content-Type: text/plain\r\n"
+        "Content-Length: %zu\r\n"
+        "Connection: keep-alive\r\n"
+        "\r\n", host_header, length);
+
+    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
+        return -1;
+    }
+
+    /* Establish connection if needed */
+    if (sockfd == -1) {
+        if (http_connect() != 0) {
+            return -1;
+        }
+    }
+
+    /* Send header and payload */
+    if (send_bytes(sockfd, header, (size_t)header_length) != 0 ||
+        send_bytes(sockfd, data, length) != 0) {
+        http_disconnect();
+        return -1;
+    }
+
+    return receive_response();
 }
 
 const output_t output_http = {
     .name = "http",
     .init = http_init,
-    .send = http_send
+    .send = http_send,
+    .cleanup = http_disconnect
 };
-
-
