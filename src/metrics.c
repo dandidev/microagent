@@ -1,5 +1,6 @@
 #include <unistd.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "metrics.h"
 
@@ -53,19 +54,18 @@ int metrics_normalize(metric_group_t *group) {
     return 0;
 }
 
-int metric_source_init(metric_source_t *source, pid_t pid) {
-    if (source == NULL || pid < 0) {
+int metric_source_init(metric_source_t *source, const config_t *config) {
+    if (source == NULL || config == NULL || config->pid < 0) {
         return -1;
     }
 
-    source->pid = pid;
+    *source = (metric_source_t){0};
 
-    if (gethostname(source->host, sizeof(source->host)) != 0) {
-        return -1;
-    }
+    strcpy(source->hostname, config->hostname);
+    strcpy(source->service, config->service);
+    strcpy(source->instance, config->instance);
 
-    source->host[sizeof(source->host) - 1] = '\0';
-    source->process[0] = '\0';
+    source->pid = config->pid;
 
     return 0;
 }

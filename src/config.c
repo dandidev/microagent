@@ -5,118 +5,234 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
+#include <stdbool.h>
+
+static int parse_number(const char *value, uint64_t max, uint64_t *result) {
+    if (value == NULL || value[0] == '\0') {
+        return -1;
+    }
+
+    char *end;
+    errno = 0;
+
+    long long number = strtoll(value, &end, 10);
+
+    if (errno != 0 || *end != '\0' || number <= 0 || (uint64_t)number > max) {
+        return -1;
+    }
+
+    *result = (uint64_t)number;
+
+    return 0;
+}
+
+static int parse_string(const char *value, char *buffer, size_t capacity) {
+    if (value == NULL) {
+        return -1;
+    }
+
+    size_t length = strlen(value);
+
+    if (length == 0 || length >= capacity) {
+        return -1;
+    }
+
+    memcpy(buffer, value, length + 1);
+
+    return 0;
+}
+
+static int config_set_pid(config_t *config, const char *value) {
+    uint64_t number;
+
+    if (parse_number(value, INT_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->pid = (pid_t)number;
+    config->process[0] = '\0';
+
+    return 0;
+}
+
+static int config_set_process(config_t *config, const char *value) {
+    if (parse_string(value, config->process, sizeof(config->process)) != 0) {
+        return -1;
+    }
+
+    config->pid = 0;
+
+    return 0;
+}
+
+static int config_set_interval(config_t *config, const char *value) {
+    uint64_t number;
+
+    if (parse_number(value, UINT32_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->interval_ms = (uint32_t)number;
+
+    return 0;
+}
+
+static int config_set_target_port(config_t *config, const char *value) {
+    uint64_t number;
+
+    if (parse_number(value, UINT16_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->target_port = (uint16_t)number;
+
+    return 0;
+}
 
 int config_init(config_t *config) {
     if (config == NULL) {
         return -1;
     }
 
-    config->pid = getpid();
-    config->process[0] = '\0';
-    config->interval_ms = 1000;
-    config->port = 8428;
+    *config = (config_t){0};
 
-    strcpy(config->host, "127.0.0.1");
+    config->pid = getpid();
+    config->interval_ms = 1000;
+    config->target_port = 8428;
+
+    strcpy(config->target_host, "127.0.0.1");
+
+    if (gethostname(config->hostname, sizeof(config->hostname)) != 0) {
+        return -1;
+    }
+
+    config->hostname[sizeof(config->hostname) - 1] = '\0';
+
+    return 0;
+}
+
+int config_load_env(config_t *config) {
+    if (config == NULL) {
+        return -1;
+    }
+
+    const char *pid = getenv("MICROAGENT_PID");
+    const char *process = getenv("MICROAGENT_PROCESS");
+
+    if (pid != NULL && process != NULL) {
+        return -1;
+    }
+
+    if (pid != NULL && config_set_pid(config, pid) != 0) {
+        return -1;
+    }
+
+    if (process != NULL && config_set_process(config, process) != 0) {
+        return -1;
+    }
+
+    const char *value;
+
+    value = getenv("MICROAGENT_SERVICE");
+
+    if (value != NULL && parse_string(value, config->service, sizeof(config->service)) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_INSTANCE");
+
+    if (value != NULL && parse_string(value, config->instance, sizeof(config->instance)) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_HOSTNAME");
+
+    if (value != NULL && parse_string(value, config->hostname, sizeof(config->hostname)) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_INTERVAL");
+
+    if (value != NULL && config_set_interval(config, value) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_TARGET_HOST");
+
+    if (value != NULL && parse_string(value, config->target_host, sizeof(config->target_host)) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_TARGET_PORT");
+
+    if (value != NULL && config_set_target_port(config, value) != 0) {
+        return -1;
+    }
 
     return 0;
 }
 
 int config_parse(config_t *config, int argc, char **argv) {
+    if (config == NULL || argv == NULL) {
+        return -1;
+    }
+
     bool pid_specified = false;
     bool process_specified = false;
 
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--pid") == 0) {
-            if (process_specified) {
+        const char *argument = argv[i];
+
+        if (i + 1 >= argc) {
+            return -1;
+        }
+
+        const char *value = argv[++i];
+
+        if (strcmp(argument, "--pid") == 0) {
+            if (process_specified || config_set_pid(config, value) != 0) {
                 return -1;
             }
 
             pid_specified = true;
 
-            if (i + 1 >= argc) {
-                return -1;
-            }
-
-            char *end;
-            errno = 0;
-
-            long value = strtol(argv[++i], &end, 10);
-
-            if (errno != 0 || *end != '\0' ||
-                value <= 0 || value > INT_MAX) {
-                return -1;
-            }
-
-            config->pid = (pid_t)value;
-
-        } else if (strcmp(argv[i], "--interval") == 0) {
-            if (i + 1 >= argc) {
-                return -1;
-            }
-
-            char *end;
-            errno = 0;
-
-            long long value = strtoll(argv[++i], &end, 10); //ARM32
-
-            if (errno != 0 || *end != '\0' ||
-                value <= 0 || value > UINT32_MAX) {
-                return -1;
-            }
-
-            config->interval_ms = (uint32_t)value;
-
-        } else if (strcmp(argv[i], "--host") == 0) {
-            if (i + 1 >= argc) {
-                return -1;
-            }
-
-            const char *value = argv[++i];
-            size_t length = strlen(value);
-
-            if (length == 0 || length >= sizeof(config->host)) {
-                return -1;
-            }
-
-            memcpy(config->host, value, length + 1);
-        } else if (strcmp(argv[i], "--port") == 0) {
-            if (i + 1 >= argc) {
-                return -1;
-            }
-
-            char *end;
-            errno = 0;
-
-            long value = strtol(argv[++i], &end, 10);
-
-            if (errno != 0 || *end != '\0' ||
-                value <= 0 || value > UINT16_MAX) {
-                return -1;
-            }
-
-            config->port = (uint16_t)value;
-
-        } else if (strcmp(argv[i], "--process") == 0) {
-            if (pid_specified) {
+        } else if (strcmp(argument, "--process") == 0) {
+            if (pid_specified || config_set_process(config, value) != 0) {
                 return -1;
             }
 
             process_specified = true;
-            
-            if (i + 1 >= argc) {
+
+        } else if (strcmp(argument, "--service") == 0) {
+            if (parse_string(value, config->service, sizeof(config->service)) != 0) {
                 return -1;
             }
 
-            i++;
-
-            size_t length = strlen(argv[i]);
-
-            if (length == 0 || length >= sizeof(config->process)) {
+        } else if (strcmp(argument, "--instance") == 0) {
+            if (parse_string(value, config->instance, sizeof(config->instance)) != 0) {
                 return -1;
             }
 
-            memcpy(config->process, argv[i], length + 1);
-            config->pid = 0;
+        } else if (strcmp(argument, "--hostname") == 0) {
+            if (parse_string(value, config->hostname, sizeof(config->hostname)) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--interval") == 0) {
+            if (config_set_interval(config, value) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--target-host") == 0) {
+            if (parse_string(value, config->target_host, sizeof(config->target_host)) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--target-port") == 0) {
+            if (config_set_target_port(config, value) != 0) {
+                return -1;
+            }
+
         } else {
             return -1;
         }

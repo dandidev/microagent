@@ -5,6 +5,8 @@
 #include <sys/types.h>
 #include <stddef.h>
 
+#include "config.h"
+
 typedef enum {
     METRIC_VALUE,
     METRIC_COUNTER
@@ -23,7 +25,9 @@ typedef struct {
 } metric_desc_t;
 
 typedef struct {
-    char host[256];
+    char hostname[256];
+    char service[256];
+    char instance[256];
     char process[256];
     pid_t pid;
 } metric_source_t;
@@ -37,6 +41,6 @@ typedef struct {
 
 int metrics_init(void);
 int metrics_normalize(metric_group_t *group);
-int metric_source_init(metric_source_t *source, pid_t pid);
+int metric_source_init(metric_source_t *source, const config_t *config);
 
 #endif

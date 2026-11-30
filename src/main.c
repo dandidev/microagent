@@ -39,8 +39,8 @@ int main(int argc, char **argv) {
     scheduler_t scheduler;
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
-    
-    char buffer[4096];
+
+    char buffer[8192];
 
     if (signals_init() != 0) {
         fprintf(stderr, "Failed to initialize signals\n");
@@ -57,6 +57,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    if (config_load_env(&config) != 0) {
+        fprintf(stderr, "Invalid environment configuration\n");
+        return 1;
+    }
+
     if (config_parse(&config, argc, argv) != 0) {
         fprintf(stderr, "Invalid configuration arguments\n");
         return 1;
@@ -67,7 +72,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (metric_source_init(&source, process.pid) != 0) {
+    if (metric_source_init(&source, &config) != 0) {
         fprintf(stderr, "Failed to initialize metric source\n");
         return 1;
     }
@@ -79,14 +84,22 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (output->init(config.host, config.port) != 0) {
+    if (output->init(config.target_host, config.target_port) != 0) {
         fprintf(stderr, "Failed to initialize output\n");
         return 1;
     }
 
     printf("MicroAgent started\n");
-    printf("Host: %s\n", source.host);
+    printf("Hostname: %s\n", source.hostname);
     printf("Process: %s\n", source.process);
+
+    if (source.service[0] != '\0') {
+        printf("Service: %s\n", source.service);
+    }
+
+    if (source.instance[0] != '\0') {
+        printf("Instance: %s\n", source.instance);
+    }
 
     if (process.by_name) {
         printf("Monitoring mode: process name\n");

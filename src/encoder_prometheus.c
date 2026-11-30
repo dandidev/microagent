@@ -1,5 +1,4 @@
 #include "encoder_prometheus.h"
-#include "procfs.h"
 
 #include <stdio.h>
 #include <inttypes.h>
@@ -37,21 +36,54 @@ static int escape_label(const char *source, char *buffer, size_t capacity) {
 
 static int prometheus_encode(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source, char *buffer, size_t capacity) {
     size_t used = 0;
-    char labels[1100];
-    char host[sizeof(source->host) * 2];
+
+    char labels[2200];
+    char host[sizeof(source->hostname) * 2];
     char process[sizeof(source->process) * 2];
+    char service[sizeof(source->service) * 2];
+    char instance[sizeof(source->instance) * 2];
 
-    if (escape_label(source->host, host, sizeof(host)) != 0 ||
-        escape_label(source->process, process, sizeof(process)) != 0) {
+    if (escape_label(source->hostname, host, sizeof(host)) != 0 ||
+        escape_label(source->process, process, sizeof(process)) != 0 ||
+        escape_label(source->service, service, sizeof(service)) != 0 ||
+        escape_label(source->instance, instance, sizeof(instance)) != 0) {
         return -1;
     }
 
-    int label_length = snprintf(labels, sizeof(labels), "{host=\"%s\",process=\"%s\",pid=\"%d\"}", source->host, source->process, (int)source->pid);
+    int label_length = snprintf(labels, sizeof(labels), "{host=\"%s\",process=\"%s\",pid=\"%ld\"", host, process, (long)source->pid);
 
-    if (label_length < 0 ||
-        (size_t)label_length >= sizeof(labels)) {
+    if (label_length < 0 || (size_t)label_length >= sizeof(labels)) {
         return -1;
     }
+
+    size_t label_used = (size_t)label_length;
+
+    if (service[0] != '\0') {
+        int n = snprintf(labels + label_used, sizeof(labels) - label_used, ",service=\"%s\"", service);
+
+        if (n < 0 || (size_t)n >= sizeof(labels) - label_used) {
+            return -1;
+        }
+
+        label_used += (size_t)n;
+    }
+
+    if (instance[0] != '\0') {
+        int n = snprintf(labels + label_used, sizeof(labels) - label_used, ",instance=\"%s\"", instance);
+
+        if (n < 0 || (size_t)n >= sizeof(labels) - label_used) {
+            return -1;
+        }
+
+        label_used += (size_t)n;
+    }
+
+    if (sizeof(labels) - label_used < 2) {
+        return -1;
+    }
+
+    labels[label_used++] = '}';
+    labels[label_used] = '\0';
 
     for (size_t g = 0; g < group_count; g++) {
         const metric_group_t *group = groups[g];

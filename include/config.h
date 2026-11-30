@@ -3,17 +3,27 @@
 
 #include <stdint.h>
 #include <sys/types.h>
-#include <stdbool.h>
 
 typedef struct {
+    // Process selection
     pid_t pid;
     char process[256];
+
+    // Metric identity
+    char service[256];
+    char instance[256];
+    char hostname[256];
+
+    // Collection
     uint32_t interval_ms;
-    char host[256];
-    uint16_t port;
+
+    // Destination
+    char target_host[256];
+    uint16_t target_port;
 } config_t;
 
 int config_init(config_t *config);
+int config_load_env(config_t *config);
 int config_parse(config_t *config, int argc, char **argv);
 
 #endif
