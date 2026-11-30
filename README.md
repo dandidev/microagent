@@ -94,21 +94,26 @@ Note: Linux process names obtained from `/proc/[pid]/comm` are limited to 15 byt
 
 ### Build Configuration
 
-| Command | Enabled collectors |
-|---|---|
-| `make` | All collectors |
-| `make WITH_STATUS=0` | Stat only |
-| `make WITH_STAT=0` | Status only |
-| `make WITH_IO=0` | Status and Stat |
-| `make WITH_FD=0` | Status, Stat and IO |
+All collectors are enabled by default.
 
-Disabled collectors are completely excluded from compilation, reducing binary size and memory requirements.
+Individual collectors can be disabled at compile time using their corresponding `WITH_*` build options.
 
-Each collector has its own metric definitions, static value storage and validity bitmask. Metric collection, normalization, encoding and transmission are separated through a common interface.
+**Examples:**
 
-No dynamic memory allocation is required by the collector architecture.
+```bash
+# Build with all collectors
+make
 
-Building without any collectors is supported for binary size measurements, but the agent refuses to start without at least one enabled collector.
+# Disable the IO collector
+make WITH_IO=0
+
+# Disable multiple collectors
+make WITH_IO=0 WITH_FD=0
+```
+
+Disabled collectors are completely excluded from the binary.
+
+See the collector documentation below for available build options.
 
 ### Collector Documentation
 
