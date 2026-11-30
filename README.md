@@ -110,31 +110,6 @@ No dynamic memory allocation is required by the collector architecture.
 
 Building without any collectors is supported for binary size measurements, but the agent refuses to start without at least one enabled collector.
 
-### Binary Size
-
-Measured on x86_64 Linux using GCC with `-O2`:
-
-| Status | Stat | IO | FD | Binary size |
-|---|---|---|---|---:|
-| Disabled | Disabled | Disabled | Disabled | 23,136 bytes |
-| Disabled | Disabled | Disabled | Enabled | 27,640 bytes |
-| Disabled | Disabled | Enabled | Disabled | 27,624 bytes |
-| Disabled | Disabled | Enabled | Enabled | 28,032 bytes |
-| Disabled | Enabled | Disabled | Disabled | 23,496 bytes |
-| Disabled | Enabled | Disabled | Enabled | 28,008 bytes |
-| Disabled | Enabled | Enabled | Disabled | 27,952 bytes |
-| Disabled | Enabled | Enabled | Enabled | 28,368 bytes |
-| Enabled | Disabled | Disabled | Disabled | 31,744 bytes |
-| Enabled | Disabled | Disabled | Enabled | 32,152 bytes |
-| Enabled | Disabled | Enabled | Disabled | 32,016 bytes |
-| Enabled | Disabled | Enabled | Enabled | 32,432 bytes |
-| Enabled | Enabled | Disabled | Disabled | 32,072 bytes |
-| Enabled | Enabled | Disabled | Enabled | 32,488 bytes |
-| Enabled | Enabled | Enabled | Disabled | 32,344 bytes |
-| Enabled | Enabled | Enabled | Enabled | 36,856 bytes |
-
-Actual binary size may vary depending on the target architecture, compiler and toolchain.
-
 ### Collector Documentation
 
 MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
@@ -176,6 +151,19 @@ Collects the number of open file descriptors, including files, sockets and pipes
 For more information about the underlying data sources, see the official [Linux Kernel `/proc` Filesystem Documentation](https://www.kernel.org/doc/html/latest/filesystems/proc.html).
 
 Metric availability may depend on the Linux kernel version, kernel configuration and process access permissions.
+
+### Design Goals
+
+- Binary size below 100 KiB.
+- RSS memory usage below 3 MiB.
+- CPU usage below 0.1%.
+- Single-threaded execution.
+- No explicit dynamic memory allocation.
+- No external library dependencies beyond libc.
+- Compile-time modular architecture.
+
+These are design targets, not guaranteed performance figures.
+Verified benchmark results will be published with versioned releases.
 
 ## Development Status
 
