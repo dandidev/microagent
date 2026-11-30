@@ -28,71 +28,93 @@ Monitor MicroAgent itself using the default configuration:
 Monitor a specific process with a custom configuration:
 
 ```bash
-./microagent --pid 1234 --interval 1000 --host 127.0.0.1 --port 8428
+./microagent --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
 ```
 
-### Configuration
+## Configuration
 
-| Argument | Description | Default |
-|---|---|---|
-| `--pid <pid>` | Monitor a specific process instance. Exit when the process terminates. | Own PID |
-| `--process <name>` | Monitor a process by name, with automatic discovery and rediscovery after termination. | Not set |
-| `--interval` | Sampling interval in milliseconds | `1000` |
-| `--host` | Destination IPv4 address | `127.0.0.1` |
-| `--port` | Destination HTTP port | `8428` |
+MicroAgent can be configured through command-line arguments and environment variables.
 
-Metrics are collected directly from the Linux `/proc` filesystem and pushed to VictoriaMetrics in Prometheus text format over HTTP.
+Configuration is loaded once at startup, in the following order:
 
-To stop MicroAgent gracefully, press `Ctrl+C` or send a `SIGTERM` signal.
+1. Default values
+2. Environment variables
+3. Command-line arguments
 
-## Compile-Time Collectors
+Each configuration level overrides the previous one.
 
-MicroAgent uses a modular collector architecture. Each collector can be independently enabled or disabled at compile time, allowing the agent to be tailored to specific monitoring requirements.
+Invalid configuration values cause MicroAgent to exit at startup, even if a higher-priority configuration would override them.
 
-### Available Collectors
+### Runtime Options
 
-| Collector | Data source | Metrics | Build option |
-|---|---|---:|---|
-| Status | `/proc/[pid]/status` | 20 | `WITH_STATUS` |
-| Stat | `/proc/[pid]/stat` | 5 | `WITH_STAT` |
-| IO | `/proc/[pid]/io` | 7 | `WITH_IO` |
-| FD | `/proc/[pid]/fd` | 1 | `WITH_FD` |
+| Argument | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `--pid` | `MICROAGENT_PID` | Own PID | Process ID to monitor |
+| `--process` | `MICROAGENT_PROCESS` | Unset | Process name to monitor |
+| `--service` | `MICROAGENT_SERVICE` | Unset | Logical service name |
+| `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
+| `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
+| `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
+| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address |
+| `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 
-All collectors are enabled by default.
+PID and process name are mutually exclusive within the same configuration level.
 
-### Process Monitoring Modes
+If neither is specified, MicroAgent monitors itself.
 
-MicroAgent supports two process monitoring modes.
+Service and instance are optional metric labels and do not affect process selection.
 
-#### PID-based monitoring
+### Process Selection
+
+PID-based monitoring targets a specific process instance and stops when the process terminates.
+
+Name-based monitoring uses the Linux process name (`comm`) and automatically discovers the process again after termination.
+
+During discovery, MicroAgent waits until exactly one matching process is available.
+
+Linux process names are limited to 15 bytes, excluding the terminating null byte.
+
+### Command-Line Examples
+
+Monitor a specific process:
 
 ```bash
 ./microagent --pid 1234
 ```
 
-Monitors a specific process instance. The process start time is verified to detect PID reuse. MicroAgent exits when the monitored process terminates.
-
-#### Name-based monitoring
+Monitor a process by name and assign a service identity:
 
 ```bash
-./microagent --process myapp
+./microagent --process myapp --service payment
 ```
 
-Monitors an application by its exact process name (`/proc/[pid]/comm`).
+### Environment Variable Examples
 
-- If no matching process exists, MicroAgent waits.
-- If exactly one matching process is found, monitoring starts.
-- If multiple matching processes are found during discovery, MicroAgent waits until a unique match is available.
-- If the monitored process terminates, MicroAgent automatically searches for a new matching process.
-- Zombie and dead processes are excluded.
+```bash
+MICROAGENT_PROCESS=myapp \
+MICROAGENT_SERVICE=payment \
+MICROAGENT_INSTANCE=payment-01 \
+MICROAGENT_TARGET_HOST=192.168.1.100 \
+./microagent
+```
 
-Process discovery is performed only when no valid monitored process is available, minimizing monitoring overhead.
+Each MicroAgent process has its own environment, allowing multiple instances to run independently on the same host.
 
-The `--pid` and `--process` arguments are mutually exclusive. If neither is specified, MicroAgent monitors itself.
+Environment-based configuration can be supplied through systemd, Docker, Docker Compose and Kubernetes without additional MicroAgent configuration files.
 
-Note: Linux process names obtained from `/proc/[pid]/comm` are limited to 15 bytes, excluding the terminating null byte.
+### Metric Identity
 
-### Build Configuration
+Metrics include the following labels:
+
+- `host`: Metric source hostname.
+- `process`: Monitored process name.
+- `pid`: Current process ID.
+- `service`: Logical service name (optional).
+- `instance`: Service instance identifier (optional).
+
+The target host and port define the metric destination and are independent of the metric source identity.
+
+## Build Configuration
 
 All collectors are enabled by default.
 
@@ -115,11 +137,11 @@ Disabled collectors are completely excluded from the binary.
 
 See the collector documentation below for available build options.
 
-### Collector Documentation
+## Collector Documentation
 
 MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
 
-#### `WITH_STATUS`
+### `WITH_STATUS`
 
 Collects process memory usage, thread count, file descriptor table capacity and context switch counters.
 
@@ -127,7 +149,7 @@ Collects process memory usage, thread count, file descriptor table capacity and 
 - Metrics: 20
 - Documentation: [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)
 
-#### `WITH_STAT`
+### `WITH_STAT`
 
 Collects CPU time, minor and major page faults, and process start time relative to system boot.
 
@@ -135,7 +157,7 @@ Collects CPU time, minor and major page faults, and process start time relative 
 - Metrics: 5
 - Documentation: [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
 
-#### `WITH_IO`
+### `WITH_IO`
 
 Collects process I/O statistics, including transferred bytes, read and write system calls, storage I/O and cancelled writes.
 
@@ -143,7 +165,7 @@ Collects process I/O statistics, including transferred bytes, read and write sys
 - Metrics: 7
 - Documentation: [proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html)
 
-#### `WITH_FD`
+### `WITH_FD`
 
 Collects the number of open file descriptors, including files, sockets and pipes.
 
@@ -157,19 +179,6 @@ For more information about the underlying data sources, see the official [Linux 
 
 Metric availability may depend on the Linux kernel version, kernel configuration and process access permissions.
 
-### Design Goals
-
-- Binary size below 100 KiB.
-- RSS memory usage below 3 MiB.
-- CPU usage below 0.1%.
-- Single-threaded execution.
-- No explicit dynamic memory allocation.
-- No external library dependencies beyond libc.
-- Compile-time modular architecture.
-
-These are design targets, not guaranteed performance figures.
-Verified benchmark results will be published with versioned releases.
-
 ## Development Status
 
-This project is currently under active development and is not yet production-ready. The main goals are simplicity, minimal resource usage, and zero external library dependencies.
+This project is currently under active development and is not yet production-ready. The main goals are simplicity, minimal resource usage, and minimal dependencies.
