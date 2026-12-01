@@ -1,0 +1,14 @@
+services:
+  demo:
+    image: dandidev/microagent-demo:latest
+
+  microagent:
+    image: dandidev/microagent:latest
+    pid: "service:demo"
+    network_mode: host
+    depends_on:
+      - demo
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_TARGET_HOST: 127.0.0.1
