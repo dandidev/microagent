@@ -1,8 +1,5 @@
-#include <stdio.h>
-#include <unistd.h>
 #include <signal.h>
 #include <string.h>
-//#include <inttypes.h>
 
 #include "encoder.h"
 #include "output.h"
@@ -10,6 +7,7 @@
 #include "config.h"
 #include "collector.h"
 #include "process.h"
+#include "log.h"
 
 static volatile sig_atomic_t running = 1;
 
@@ -43,74 +41,74 @@ int main(int argc, char **argv) {
     char buffer[8192];
 
     if (signals_init() != 0) {
-        fprintf(stderr, "Failed to initialize signals\n");
+        log_error("Failed to initialize signals");
         return 1;
     }
 
     if (collector_count == 0) {
-        fprintf(stderr, "No collectors enabled\n");
+        log_error("No collectors enabled");
         return 1;
     }
 
     if (config_init(&config) != 0) {
-        fprintf(stderr, "Failed to initialize configuration\n");
+        log_error("Failed to initialize configuration");
         return 1;
     }
 
     if (config_load_env(&config) != 0) {
-        fprintf(stderr, "Invalid environment configuration\n");
+        log_error("Invalid environment configuration");
         return 1;
     }
 
     if (config_parse(&config, argc, argv) != 0) {
-        fprintf(stderr, "Invalid configuration arguments\n");
+        log_error("Invalid configuration arguments");
         return 1;
     }
 
     if (process_init(&process, config.pid, config.process) != 0) {
-        fprintf(stderr, "Process initialization failed\n");
+        log_error("Process initialization failed");
         return 1;
     }
 
     if (metric_source_init(&source, &config) != 0) {
-        fprintf(stderr, "Failed to initialize metric source\n");
+        log_error("Failed to initialize metric source");
         return 1;
     }
 
     strcpy(source.process, process.name);
 
     if (metrics_init() != 0) {
-        fprintf(stderr, "Failed to initialize metrics\n");
+        log_error("Failed to initialize metrics");
         return 1;
     }
 
     if (output->init(config.target_host, config.target_port) != 0) {
-        fprintf(stderr, "Failed to initialize output\n");
+        log_error("Failed to initialize output");
         return 1;
     }
 
-    printf("MicroAgent started\n");
-    printf("Hostname: %s\n", source.hostname);
-    printf("Process: %s\n", source.process);
+    log_info("MicroAgent started");
+    log_info("Hostname: %s", source.hostname);
+    log_info("Process: %s", source.process);
 
     if (source.service[0] != '\0') {
-        printf("Service: %s\n", source.service);
+        log_info("Service: %s", source.service);
     }
 
     if (source.instance[0] != '\0') {
-        printf("Instance: %s\n", source.instance);
+        log_info("Instance: %s", source.instance);
     }
 
     if (process.by_name) {
-        printf("Monitoring mode: process name\n");
+        log_info("Monitoring mode: process name");
     } else {
-        printf("Monitoring mode: PID\n");
-        printf("PID: %ld\n", (long)process.pid);
+        log_info("Monitoring mode: PID");
+        log_info("PID: %ld", (long)process.pid);
     }
 
     // Initialize scheduler
     if (scheduler_init(&scheduler, config.interval_ms) != 0) {
-        fprintf(stderr, "Failed to initialize scheduler\n");
+        log_error("Failed to initialize scheduler");
         output->cleanup();
         return 1;
     }
@@ -118,11 +116,11 @@ int main(int argc, char **argv) {
     while (running) {
         if (!process_is_alive(&process)) {
             if (process.pid > 0) {
-                printf("Process lost: PID %ld\n", (long)process.pid);
+                log_warn("Process lost: PID %ld", (long)process.pid);
             }
 
             if (!process.by_name) {
-                fprintf(stderr, "Process terminated\n");
+                log_info("Process terminated");
                 break;
             }
 
@@ -131,6 +129,7 @@ int main(int argc, char **argv) {
 
             if (process_discover(&process) != 0) {
                 if (scheduler_wait_next(&scheduler) != 0) {
+                    log_error("Scheduler wait failed");
                     output->cleanup();
                     return 1;
                 }
@@ -140,8 +139,7 @@ int main(int argc, char **argv) {
 
             source.pid = process.pid;
 
-            printf("Process discovered: %s (PID: %ld)\n",
-                process.name, (long)process.pid);
+            log_info("Process discovered: %s (PID: %ld)", process.name, (long)process.pid);
         }
 
         size_t group_count = 0;
@@ -151,10 +149,10 @@ int main(int argc, char **argv) {
 
             // Collect metrics
             if (collector->collect(process.pid, collector->group) != 0) {
-                fprintf(stderr, "%s collection failed\n", collector->name);
+                log_warn("%s collection failed", collector->name);
             } else {
                 if (metrics_normalize(collector->group) != 0) {
-                    fprintf(stderr, "%s normalization failed\n", collector->name);
+                    log_error("%s normalization failed", collector->name);
                 } else {
                     groups[group_count++] = collector->group;
                 }
@@ -166,29 +164,29 @@ int main(int argc, char **argv) {
             int length = encoder->encode(groups, group_count, &source, buffer, sizeof(buffer));
 
             if (length > 0) {
-                printf("Encoded %d bytes\n", length);
-                printf("%s", buffer);
+                log_debug("Encoded %d bytes", length);
 
                 // Send metrics
                 if (output->send(buffer, (size_t)length) == 0) {
-                    printf("Metrics sent successfully\n");
+                    log_debug("Metrics sent successfully");
                 } else {
-                    fprintf(stderr, "Metrics send failed\n");
+                    log_warn("Metrics send failed");
                 }
             } else {
-                fprintf(stderr, "Encoding failed\n");
+                log_error("Encoding failed");
             }
         }
 
         if (scheduler_wait_next(&scheduler) != 0) {
+            log_error("Scheduler wait failed");
             output->cleanup();
             return 1;
         }
-
-        //printf("Overruns: %" PRIu64 ", missed: %" PRIu64 "\n", scheduler.overruns, scheduler.missed_cycles);
     }
 
     output->cleanup();
+
+    log_info("MicroAgent stopped");
 
     return 0;
 }

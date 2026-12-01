@@ -1,12 +1,14 @@
 #include "process.h"
 #include "procfs.h"
+#include "log.h"
 
-#include <stdio.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #include <errno.h>
+
+static bool multiple_matches = false;
 
 static bool process_state_is_alive(char state) {
     return state != 'Z' && state != 'X' && state != 'x';
@@ -18,6 +20,7 @@ int process_init(process_t *process, pid_t pid, const char *name) {
     }
 
     *process = (process_t){0};
+    multiple_matches = false;
 
     if (name[0] != '\0') {
         size_t length = strlen(name);
@@ -132,9 +135,15 @@ int process_discover(process_t *process) {
     }
 
     if (matches > 1) {
-        fprintf(stderr, "Multiple matching processes found for '%s'\n", process->name);
+        if (!multiple_matches) {
+            log_warn("Multiple matching processes found for '%s'", process->name);
+            multiple_matches = true;
+        }
+
         return -1;
     }
+
+    multiple_matches = false;
 
     if (matches == 0) {
         return -1;

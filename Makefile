@@ -12,6 +12,20 @@ CPPFLAGS += -DWITH_STAT=$(WITH_STAT)
 CPPFLAGS += -DWITH_IO=$(WITH_IO)
 CPPFLAGS += -DWITH_FD=$(WITH_FD)
 
+LOG_LEVEL ?= INFO
+
+VALID_LOG_LEVELS := ERROR WARN INFO DEBUG
+
+ifneq ($(words $(LOG_LEVEL)),1)
+$(error Expected exactly one LOG_LEVEL)
+endif
+
+ifeq ($(filter $(VALID_LOG_LEVELS),$(LOG_LEVEL)),)
+$(error Invalid LOG_LEVEL: $(LOG_LEVEL). Expected: $(VALID_LOG_LEVELS))
+endif
+
+CPPFLAGS += -DLOG_LEVEL=LOG_LEVEL_$(LOG_LEVEL)
+
 TARGET = microagent
 
 SOURCES = src/main.c \
@@ -24,7 +38,8 @@ SOURCES = src/main.c \
           src/scheduler.c \
           src/config.c \
           src/collector.c \
-          src/process.c
+          src/process.c \
+          src/log.c
 
 ifeq ($(WITH_STATUS),1)
 SOURCES += src/collector_status.c

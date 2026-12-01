@@ -1,4 +1,5 @@
 #include "output_http.h"
+#include "log.h"
 
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -49,7 +50,7 @@ static int http_connect(void) {
         return -1;
     }
 
-    printf("HTTP connected\n");
+    log_info("HTTP connected");
 
     return 0;
 }
@@ -129,6 +130,8 @@ static int receive_response(void) {
         return -1;
     }
 
+    log_debug("HTTP response:\n%.*s", (int)(header_end + 4 - response), response);
+
     int status_code = 0;
     int major = 0;
     int minor = 0;
@@ -138,7 +141,7 @@ static int receive_response(void) {
         return -1;
     }
 
-    printf("HTTP Status code: %d\n", status_code);
+    log_debug("HTTP status code: %d", status_code);
 
     /* Reuse only bodyless HTTP/1.1 204 responses */
     if (major != 1 || minor != 1 || status_code != 204 || header_end + 4 != response + used) {
@@ -183,8 +186,7 @@ static int receive_response(void) {
                     value++;
                 }
 
-                if (value - token == 5 &&
-                    strncasecmp(token, "close", 5) == 0) {
+                if (value - token == 5 && strncasecmp(token, "close", 5) == 0) {
                     http_disconnect();
                     return 0;
                 }
@@ -228,6 +230,8 @@ static int http_send(const char *data, size_t length) {
             return -1;
         }
     }
+
+    log_debug("HTTP request:\n%s%.*s", header, (int)length, data);
 
     /* Send header and payload */
     if (send_bytes(sockfd, header, (size_t)header_length) != 0 ||
