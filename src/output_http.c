@@ -76,6 +76,8 @@ static int http_init(const char *host, uint16_t port, const char *path) {
         return -1;
     }
 
+    log_info("HTTP endpoint: http://%s:%u%s", host, (unsigned int)port, path);
+
     return 0;
 }
 

@@ -117,6 +117,8 @@ The target host, port and path define the metric destination and are independent
 
 ## Build Configuration
 
+### Collectors
+
 All collectors are enabled by default.
 
 Individual collectors can be disabled at compile time using their corresponding `WITH_*` build options.
@@ -137,6 +139,41 @@ make WITH_IO=0 WITH_FD=0
 Disabled collectors are completely excluded from the binary.
 
 See the collector documentation below for available build options.
+
+### Logging
+
+The logging level is selected at compile time using the `LOG_LEVEL` build option.
+
+| Log level | Enabled levels |
+| --- | --- |
+| `ERROR` | ERROR |
+| `WARN` | ERROR, WARN |
+| `INFO` (default) | ERROR, WARN, INFO |
+| `DEBUG` | ERROR, WARN, INFO, DEBUG |
+
+**Examples:**
+
+```bash
+# Build with the default logging level
+make
+
+# Build with warnings and errors only
+make LOG_LEVEL=WARN
+
+# Build with detailed debug logging
+make LOG_LEVEL=DEBUG
+
+# Combine collector and logging options
+make WITH_IO=0 LOG_LEVEL=WARN
+```
+
+Disabled logging levels are excluded at compile time, including their log messages and function calls.
+
+ERROR logging is always enabled.
+
+All log messages are written to `stderr`, keeping operational logs separate from metric data.
+
+DEBUG logging includes HTTP requests, metric payloads and HTTP response headers.
 
 ## Collector Documentation
 

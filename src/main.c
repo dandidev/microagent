@@ -11,6 +11,12 @@
 
 static volatile sig_atomic_t running = 1;
 
+typedef enum {
+    TRANSMISSION_PENDING,
+    TRANSMISSION_ACTIVE,
+    TRANSMISSION_FAILED
+} transmission_state_t;
+
 static void handle_signal(int sig) {
     (void)sig;
     running = 0;
@@ -35,10 +41,13 @@ int main(int argc, char **argv) {
     config_t config;
     process_t process;
     scheduler_t scheduler;
+    transmission_state_t transmission = TRANSMISSION_PENDING;
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
 
     char buffer[8192];
+
+    log_info("::MicroAgent started");
 
     if (signals_init() != 0) {
         log_error("Failed to initialize signals");
@@ -87,7 +96,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    log_info("MicroAgent started");
     log_info("Hostname: %s", source.hostname);
     log_info("Process: %s", source.process);
 
@@ -168,9 +176,17 @@ int main(int argc, char **argv) {
 
                 // Send metrics
                 if (output->send(buffer, (size_t)length) == 0) {
+                    if (transmission != TRANSMISSION_ACTIVE) {
+                        log_info("Metrics transmission active");
+                        transmission = TRANSMISSION_ACTIVE;
+                    }
+
                     log_debug("Metrics sent successfully");
                 } else {
-                    log_warn("Metrics send failed");
+                    if (transmission != TRANSMISSION_FAILED) {
+                        log_warn("Metrics transmission failed");
+                        transmission = TRANSMISSION_FAILED;
+                    }
                 }
             } else {
                 log_error("Encoding failed");
