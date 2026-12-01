@@ -239,6 +239,34 @@ docker build -t dandidev/microagent-demo:latest examples/demo/
 docker run --rm dandidev/microagent-demo:latest
 ```
 
+### Docker Compose Examples
+
+Three Docker Compose examples are available:
+
+| Example | Description |
+|---|---|
+| `examples/sidecar/` | Application and MicroAgent with an existing metrics backend. |
+| `examples/standalone/` | Complete monitoring environment with VictoriaMetrics. |
+| `examples/multiple/` | Multiple independently monitored applications with a shared metrics backend. |
+
+### Process Isolation
+
+MicroAgent shares the PID namespace of the monitored application using `pid: service:<application>`.
+
+Each application can be monitored independently without exposing the host PID namespace or requiring privileged mode in the provided examples.
+
+### Container Lifecycle
+
+When PID 1 terminates, Linux terminates all remaining processes within its PID namespace, including MicroAgent.
+
+In this case, both the application and its MicroAgent container must be started again.
+
+MicroAgent can be restarted independently without interrupting the monitored application.
+
+### Connection Recovery
+
+MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
+
 ## Collector Documentation
 
 MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
