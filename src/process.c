@@ -74,6 +74,25 @@ bool process_is_alive(const process_t *process) {
     return process_state_is_alive(stat.state) && stat.starttime == process->starttime;
 }
 
+static bool verify_named_process(pid_t pid, const char *target_name, uint64_t *starttime) {
+    char name[256];
+    procfs_stat_t before;
+    procfs_stat_t after;
+
+    if (procfs_read_stat(pid, &before) != 0 ||
+        !process_state_is_alive(before.state) ||
+        procfs_read_comm(pid, name, sizeof(name)) != 0 ||
+        strcmp(name, target_name) != 0 ||
+        procfs_read_stat(pid, &after) != 0 ||
+        !process_state_is_alive(after.state) ||
+        before.starttime != after.starttime) {
+        return false;
+    }
+
+    *starttime = before.starttime;
+    return true;
+}
+
 int process_discover(process_t *process) {
     if (process == NULL || !process->by_name) {
         return -1;
@@ -85,17 +104,15 @@ int process_discover(process_t *process) {
         return -1;
     }
 
-    struct dirent *entry;
     pid_t found_pid = 0;
     uint64_t found_starttime = 0;
     size_t matches = 0;
     int read_error = 0;
-
     char name[256];
 
     while (matches < 2) {
         errno = 0;
-        entry = readdir(dir);
+        struct dirent *entry = readdir(dir);
 
         if (entry == NULL) {
             read_error = errno;
@@ -108,23 +125,12 @@ int process_discover(process_t *process) {
         long pid = strtol(entry->d_name, &end, 10);
 
         if (errno == 0 && end != entry->d_name &&
-            *end == '\0' && pid > 0 && pid <= INT_MAX) {
-
-            procfs_stat_t stat;
-            procfs_stat_t verified_stat;
-
-            if (procfs_read_stat((pid_t)pid, &stat) == 0 &&
-                process_state_is_alive(stat.state) &&
-                procfs_read_comm((pid_t)pid, name, sizeof(name)) == 0 &&
-                strcmp(name, process->name) == 0 &&
-                procfs_read_stat((pid_t)pid, &verified_stat) == 0 &&
-                process_state_is_alive(verified_stat.state) &&
-                stat.starttime == verified_stat.starttime) {
-
-                found_pid = (pid_t)pid;
-                found_starttime = stat.starttime;
-                matches++;
-            }
+            *end == '\0' && pid > 0 && pid <= INT_MAX &&
+            procfs_read_comm((pid_t)pid, name, sizeof(name)) == 0 &&
+            strcmp(name, process->name) == 0 &&
+            verify_named_process((pid_t)pid, process->name, &found_starttime)) {
+            found_pid = (pid_t)pid;
+            matches++;
         }
     }
 
