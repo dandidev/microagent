@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (output->init(config.target_host, config.target_port) != 0) {
+    if (output->init(config.target_host, config.target_port, config.target_path) != 0) {
         log_error("Failed to initialize output");
         return 1;
     }

@@ -89,6 +89,20 @@ static int config_set_target_port(config_t *config, const char *value) {
     return 0;
 }
 
+static int config_set_target_path(config_t *config, const char *value) {
+    if (value == NULL || value[0] != '/') {
+        return -1;
+    }
+
+    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
+        if (*p <= 32 || *p == 127 || *p == '#') {
+            return -1;
+        }
+    }
+
+    return parse_string(value, config->target_path, sizeof(config->target_path));
+}
+
 int config_init(config_t *config) {
     if (config == NULL) {
         return -1;
@@ -101,6 +115,7 @@ int config_init(config_t *config) {
     config->target_port = 8428;
 
     strcpy(config->target_host, "127.0.0.1");
+    strcpy(config->target_path, "/api/v1/import/prometheus");
 
     if (gethostname(config->hostname, sizeof(config->hostname)) != 0) {
         return -1;
@@ -169,6 +184,12 @@ int config_load_env(config_t *config) {
         return -1;
     }
 
+    value = getenv("MICROAGENT_TARGET_PATH");
+
+    if (value != NULL && config_set_target_path(config, value) != 0) {
+        return -1;
+    }
+
     return 0;
 }
 
@@ -230,6 +251,11 @@ int config_parse(config_t *config, int argc, char **argv) {
 
         } else if (strcmp(argument, "--target-port") == 0) {
             if (config_set_target_port(config, value) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--target-path") == 0) {
+            if (config_set_target_path(config, value) != 0) {
                 return -1;
             }
 

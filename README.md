@@ -57,6 +57,7 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
 | `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
+| `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
 
 PID and process name are mutually exclusive within the same configuration level.
 
@@ -112,7 +113,7 @@ Metrics include the following labels:
 - `service`: Logical service name (optional).
 - `instance`: Service instance identifier (optional).
 
-The target host and port define the metric destination and are independent of the metric source identity.
+The target host, port and path define the metric destination and are independent of the metric source identity.
 
 ## Build Configuration
 

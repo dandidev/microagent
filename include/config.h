@@ -20,6 +20,7 @@ typedef struct {
     // Destination
     char target_host[256];
     uint16_t target_port;
+    char target_path[256];
 } config_t;
 
 int config_init(config_t *config);

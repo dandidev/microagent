@@ -16,7 +16,7 @@ static const struct timeval timeout = {
 };
 
 static struct sockaddr_in addr;
-static char host_header[64];
+static char request_header[384];
 static int sockfd = -1;
 
 static void http_disconnect(void) {
@@ -55,7 +55,7 @@ static int http_connect(void) {
     return 0;
 }
 
-static int http_init(const char *host, uint16_t port) {
+static int http_init(const char *host, uint16_t port, const char *path) {
     http_disconnect();
 
     addr = (struct sockaddr_in){0};
@@ -66,9 +66,13 @@ static int http_init(const char *host, uint16_t port) {
         return -1;
     }
 
-    int length = snprintf(host_header, sizeof(host_header), "Host: %s:%u\r\n", host, (unsigned int)port);
+    int length = snprintf(request_header, sizeof(request_header),
+        "POST %s HTTP/1.1\r\n"
+        "Host: %s:%u\r\n"
+        "Content-Type: text/plain\r\n",
+        path, host, (unsigned int)port);
 
-    if (length < 0 || (size_t)length >= sizeof(host_header)) {
+    if (length < 0 || (size_t)length >= sizeof(request_header)) {
         return -1;
     }
 
@@ -209,16 +213,14 @@ static int http_send(const char *data, size_t length) {
         return -1;
     }
 
-    char header[256];
+    char header[512];
 
     /* Build HTTP request header */
     int header_length = snprintf(header, sizeof(header),
-        "POST /api/v1/import/prometheus HTTP/1.1\r\n"
         "%s"
-        "Content-Type: text/plain\r\n"
         "Content-Length: %zu\r\n"
         "Connection: keep-alive\r\n"
-        "\r\n", host_header, length);
+        "\r\n", request_header, length);
 
     if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
         return -1;
