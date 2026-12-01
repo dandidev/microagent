@@ -1,0 +1,47 @@
+services:
+  demo1:
+    image: dandidev/microagent-demo:latest
+
+  demo2:
+    image: dandidev/microagent-demo:latest
+
+  microagent1:
+    image: dandidev/microagent:latest
+    pid: "service:demo1"
+    depends_on:
+      - demo1
+      - victoriametrics
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: demo1
+      MICROAGENT_TARGET_HOST: victoriametrics
+
+  microagent2:
+    image: dandidev/microagent:latest
+    pid: "service:demo2"
+    depends_on:
+      - demo2
+      - victoriametrics
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: demo2
+      MICROAGENT_TARGET_HOST: victoriametrics
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - metrics-data:/victoria-metrics-data
+
+volumes:
+  metrics-data:
+
+# Custom bridge name to match local firewall zone rules.
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-trusted-mam
