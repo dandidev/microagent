@@ -55,7 +55,7 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
 | `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
-| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address |
+| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address or hostname (requires DNS support) |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 | `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
 
@@ -174,6 +174,32 @@ ERROR logging is always enabled.
 All log messages are written to `stderr`, keeping operational logs separate from metric data.
 
 DEBUG logging includes HTTP requests, metric payloads and HTTP response headers.
+
+### DNS Support
+
+DNS resolution is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
+
+**Examples:**
+
+```bash
+# Build with DNS support
+make
+
+# Build without DNS support
+make WITH_DNS=0
+```
+
+When DNS support is enabled, the target host can be specified as an IPv4 address or a hostname.
+
+Hostnames are resolved at startup and when reconnecting. Failed resolution attempts are retried during subsequent transmission attempts.
+
+Numeric IPv4 addresses do not require name resolution.
+
+No name resolution is performed while an active connection is maintained.
+
+When DNS support is disabled, only numeric IPv4 addresses are accepted.
+
+DNS resolution uses libc and requires no additional library dependencies.
 
 ## Collector Documentation
 

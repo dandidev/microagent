@@ -10,26 +10,78 @@
 #include <errno.h>
 #include <sys/time.h>
 
+#if WITH_DNS
+#include <netdb.h>
+#include <stdbool.h>
+#endif
+
 static const struct timeval timeout = {
     .tv_sec = 3,
     .tv_usec = 0
 };
 
 static struct sockaddr_in addr;
-static char request_header[384];
+static char request_header[640];
 static int sockfd = -1;
+
+#if WITH_DNS
+static char target_host[256];
+static bool resolved = false;
+
+static int http_resolve(void) {
+    resolved = false;
+
+    if (inet_pton(AF_INET, target_host, &addr.sin_addr) == 1) {
+        resolved = true;
+        return 0;
+    }
+
+    struct addrinfo hints = {0};
+    struct addrinfo *result = NULL;
+
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+
+    int rc = getaddrinfo(target_host, NULL, &hints, &result);
+
+    if (rc != 0) {
+        log_debug("Host resolution failed for %s: %s", target_host, gai_strerror(rc));
+        return -1;
+    }
+
+    addr.sin_addr = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
+
+    freeaddrinfo(result);
+
+    resolved = true;
+
+    log_debug("Host resolved: %s", target_host);
+
+    return 0;
+}
+#endif
 
 static void http_disconnect(void) {
     if (sockfd >= 0) {
         close(sockfd);
         sockfd = -1;
     }
+
+#if WITH_DNS
+    resolved = false;
+#endif
 }
 
 static int http_connect(void) {
     if (sockfd >= 0) {
         return 0;
     }
+
+#if WITH_DNS
+    if (!resolved && http_resolve() != 0) {
+        return -1;
+    }
+#endif
 
     sockfd = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -62,9 +114,27 @@ static int http_init(const char *host, uint16_t port, const char *path) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
 
+#if WITH_DNS
+    size_t host_length = strlen(host);
+
+    if (host_length == 0 || host_length >= sizeof(target_host)) {
+        return -1;
+    }
+
+    for (size_t i = 0; i < host_length; i++) {
+        unsigned char c = (unsigned char)host[i];
+
+        if (c <= 32 || c == 127) {
+            return -1;
+        }
+    }
+
+    memcpy(target_host, host, host_length + 1);
+#else
     if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
         return -1;
     }
+#endif
 
     int length = snprintf(request_header, sizeof(request_header),
         "POST %s HTTP/1.1\r\n"
@@ -77,6 +147,13 @@ static int http_init(const char *host, uint16_t port, const char *path) {
     }
 
     log_info("HTTP endpoint: http://%s:%u%s", host, (unsigned int)port, path);
+
+#if WITH_DNS
+    /* Initial resolution failure is not fatal */
+    if (http_resolve() != 0) {
+        log_debug("Initial host resolution failed");
+    }
+#endif
 
     return 0;
 }
@@ -215,7 +292,7 @@ static int http_send(const char *data, size_t length) {
         return -1;
     }
 
-    char header[512];
+    char header[768];
 
     /* Build HTTP request header */
     int header_length = snprintf(header, sizeof(header),
