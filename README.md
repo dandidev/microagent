@@ -201,6 +201,44 @@ When DNS support is disabled, only numeric IPv4 addresses are accepted.
 
 DNS resolution uses libc and requires no additional library dependencies.
 
+## Docker Support
+
+MicroAgent provides a minimal Docker image based on `scratch`.
+
+The binary is statically linked against musl libc using a multi-stage build. The final image contains only the executable, without a shell, package manager or additional runtime libraries.
+
+### Build
+
+```bash
+docker build -t dandidev/microagent:latest .
+```
+
+All compile-time configuration options are available as Docker build arguments.
+
+### Run
+
+```bash
+docker run --rm --network host dandidev/microagent:latest
+```
+
+Both IP-based and hostname-based HTTP targets are supported when DNS support is enabled.
+
+### Demo Application
+
+A standalone demo application is available in `examples/demo/` for testing and demonstrating MicroAgent collectors.
+
+It generates repeating patterns of CPU usage, memory allocation, thread activity, file descriptors and file I/O within a single process.
+
+The demo also provides a minimal scratch-based Docker image.
+
+```bash
+docker build -t dandidev/microagent-demo:latest examples/demo/
+```
+
+```bash
+docker run --rm dandidev/microagent-demo:latest
+```
+
 ## Collector Documentation
 
 MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
