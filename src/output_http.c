@@ -2,6 +2,7 @@
 #include "log.h"
 
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -158,21 +159,37 @@ static int http_init(const char *host, uint16_t port, const char *path) {
     return 0;
 }
 
-static int send_bytes(int fd, const char *data, size_t length) {
-    size_t sent = 0;
+static int send_request(int fd, const char *header, size_t header_length,
+                        const char *data, size_t length) {
+    struct iovec buffers[] = {
+        {(void *)header, header_length},
+        {(void *)data, length}
+    };
+    struct msghdr message = {.msg_iov = buffers, .msg_iovlen = 2};
 
-    while (sent < length) {
-        ssize_t n = send(fd, data + sent, length - sent, MSG_NOSIGNAL);
+    while (message.msg_iovlen > 0) {
+        ssize_t sent = sendmsg(fd, &message, MSG_NOSIGNAL);
 
-        if (n < 0 && errno == EINTR) {
+        if (sent < 0 && errno == EINTR) {
             continue;
         }
 
-        if (n <= 0) {
+        if (sent <= 0) {
             return -1;
         }
 
-        sent += (size_t)n;
+        size_t used = (size_t)sent;
+
+        while (message.msg_iovlen > 0 && used >= message.msg_iov->iov_len) {
+            used -= message.msg_iov->iov_len;
+            message.msg_iov++;
+            message.msg_iovlen--;
+        }
+
+        if (used > 0) {
+            message.msg_iov->iov_base = (char *)message.msg_iov->iov_base + used;
+            message.msg_iov->iov_len -= used;
+        }
     }
 
     return 0;
@@ -315,8 +332,7 @@ static int http_send(const char *data, size_t length) {
     log_debug("HTTP request:\n%s%.*s", header, (int)length, data);
 
     /* Send header and payload */
-    if (send_bytes(sockfd, header, (size_t)header_length) != 0 ||
-        send_bytes(sockfd, data, length) != 0) {
+    if (send_request(sockfd, header, (size_t)header_length, data, length) != 0) {
         http_disconnect();
         return -1;
     }
