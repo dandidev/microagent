@@ -4,9 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config.h"
+
 typedef struct {
     const char *name;
-    int (*init)(const char *host, uint16_t port, const char *path);
+    int (*init)(const config_t *config);
     int (*send)(const char *data, size_t length);
     void (*cleanup)(void);
 } output_t;

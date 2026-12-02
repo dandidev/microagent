@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
 
     log_debug("Encoder buffer capacity: %zu bytes", capacity);
 
-    if (output->init(config.target_host, config.target_port, config.target_path) != 0) {
+    if (output->init(&config) != 0) {
         log_error("Failed to initialize output");
         return 1;
     }

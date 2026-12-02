@@ -108,29 +108,33 @@ static int http_connect(void) {
     return 0;
 }
 
-static int http_init(const char *host, uint16_t port, const char *path) {
+static int http_init(const config_t *config) {
+    if (config == NULL) {
+        return -1;
+    }
+
     http_disconnect();
 
     addr = (struct sockaddr_in){0};
     addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
+    addr.sin_port = htons(config->target_port);
 
 #if WITH_DNS
-    size_t host_length = strlen(host);
+    size_t host_length = strlen(config->target_host);
 
     if (host_length == 0 || host_length >= sizeof(target_host)) {
         return -1;
     }
 
     for (size_t i = 0; i < host_length; i++) {
-        unsigned char c = (unsigned char)host[i];
+        unsigned char c = (unsigned char)config->target_host[i];
 
         if (c <= 32 || c == 127) {
             return -1;
         }
     }
 
-    memcpy(target_host, host, host_length + 1);
+    memcpy(target_host, config->target_host, host_length + 1);
 #else
     if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
         return -1;
@@ -141,13 +145,13 @@ static int http_init(const char *host, uint16_t port, const char *path) {
         "POST %s HTTP/1.1\r\n"
         "Host: %s:%u\r\n"
         "Content-Type: text/plain\r\n",
-        path, host, (unsigned int)port);
+        config->target_path, config->target_host, (unsigned int)config->target_port);
 
     if (length < 0 || (size_t)length >= sizeof(request_header)) {
         return -1;
     }
 
-    log_info("HTTP endpoint: http://%s:%u%s", host, (unsigned int)port, path);
+    log_info("HTTP endpoint: http://%s:%u%s", config->target_host, (unsigned int)config->target_port, config->target_path);
 
 #if WITH_DNS
     /* Initial resolution failure is not fatal */
@@ -159,8 +163,7 @@ static int http_init(const char *host, uint16_t port, const char *path) {
     return 0;
 }
 
-static int send_request(int fd, const char *header, size_t header_length,
-                        const char *data, size_t length) {
+static int send_request(int fd, const char *header, size_t header_length, const char *data, size_t length) {
     struct iovec buffers[] = {
         {(void *)header, header_length},
         {(void *)data, length}
