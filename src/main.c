@@ -40,6 +40,11 @@ static int signals_init(void) {
 
 int main(int argc, char **argv) {
 
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        config_print_help();
+        return 0;
+    }
+
     config_t config;
     process_t process;
     scheduler_t scheduler;
@@ -47,7 +52,7 @@ int main(int argc, char **argv) {
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
 
-    log_info("::MicroAgent started");
+    log_info("::MicroAgent");
 
     if (signals_init() != 0) {
         log_error("Failed to initialize signals");
@@ -66,11 +71,13 @@ int main(int argc, char **argv) {
 
     if (config_load_env(&config) != 0) {
         log_error("Invalid environment configuration");
+        config_print_help();
         return 1;
     }
 
     if (config_parse(&config, argc, argv) != 0) {
         log_error("Invalid configuration arguments");
+        config_print_help();
         return 1;
     }
 

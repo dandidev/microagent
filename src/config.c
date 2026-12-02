@@ -6,6 +6,48 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdio.h>
+
+void config_print_help(void) {
+    printf(
+        "Usage: microagent [OPTIONS]\n"
+        "\n"
+        "Process selection:\n"
+        "  --pid <pid>              Monitor a process by PID\n"
+        "  --process <name>         Monitor a process by name\n"
+        "\n"
+        "Metric labels:\n"
+        "  --hostname <name>        Override the hostname\n"
+        "  --service <name>         Set the service name\n"
+        "  --instance <name>        Set the instance name\n"
+        "\n"
+        "Collection:\n"
+        "  --interval <ms>          Collection interval (default: 1000)\n"
+        "\n"
+        "Output:\n"
+        "  --target-host <host>     Target host (default: 127.0.0.1)\n"
+        "  --target-port <port>     Target port (default: 8428)\n"
+        "  --target-path <path>     Target path (default: /api/v1/import/prometheus)\n"
+        "\n"
+        "General:\n"
+        "  --help                   Show this help and exit\n"
+        "\n"
+        "Environment variables:\n"
+        "  MICROAGENT_PID           --pid\n"
+        "  MICROAGENT_PROCESS       --process\n"
+        "  MICROAGENT_HOSTNAME      --hostname\n"
+        "  MICROAGENT_SERVICE       --service\n"
+        "  MICROAGENT_INSTANCE      --instance\n"
+        "  MICROAGENT_INTERVAL      --interval\n"
+        "  MICROAGENT_TARGET_HOST   --target-host\n"
+        "  MICROAGENT_TARGET_PORT   --target-port\n"
+        "  MICROAGENT_TARGET_PATH   --target-path\n"
+        "\n"
+        "PID and process name cannot be set together in the same configuration layer.\n"
+        "Without process selection, MicroAgent monitors itself.\n"
+        "Command-line options override environment variables.\n"
+    );
+}
 
 static int parse_number(const char *value, uint64_t max, uint64_t *result) {
     if (value == NULL || value[0] == '\0') {

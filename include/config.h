@@ -26,5 +26,6 @@ typedef struct {
 int config_init(config_t *config);
 int config_load_env(config_t *config);
 int config_parse(config_t *config, int argc, char **argv);
+void config_print_help(void);
 
 #endif
