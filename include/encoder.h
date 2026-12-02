@@ -6,6 +6,7 @@
 
 typedef struct {
     const char *name;
+    size_t (*capacity)(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source);
     int (*encode)(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source, char *buffer, size_t capacity);
 } encoder_t;
 

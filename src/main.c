@@ -9,6 +9,8 @@
 #include "process.h"
 #include "log.h"
 
+#define MAX_ENCODER_CAPACITY (128 * 1024)
+
 static volatile sig_atomic_t running = 1;
 
 typedef enum {
@@ -44,8 +46,6 @@ int main(int argc, char **argv) {
     transmission_state_t transmission = TRANSMISSION_PENDING;
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
-
-    char buffer[8192];
 
     log_info("::MicroAgent started");
 
@@ -90,6 +90,22 @@ int main(int argc, char **argv) {
         log_error("Failed to initialize metrics");
         return 1;
     }
+
+    // Calculate encoder buffer capacity
+    for (size_t i = 0; i < collector_count; i++) {
+        groups[i] = collectors[i]->group;
+    }
+
+    size_t capacity = encoder->capacity(groups, collector_count, &source);
+
+    if (capacity == 0 || capacity > MAX_ENCODER_CAPACITY) {
+        log_error("Invalid encoder buffer capacity: %zu bytes", capacity);
+        return 1;
+    }
+
+    char buffer[capacity];
+
+    log_debug("Encoder buffer capacity: %zu bytes", capacity);
 
     if (output->init(config.target_host, config.target_port, config.target_path) != 0) {
         log_error("Failed to initialize output");

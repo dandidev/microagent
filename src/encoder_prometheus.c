@@ -2,6 +2,70 @@
 
 #include <stdio.h>
 #include <inttypes.h>
+#include <string.h>
+#include <limits.h>
+
+static size_t escaped_length(const char *source) {
+    size_t length = 0;
+
+    while (*source != '\0') {
+        char c = *source++;
+
+        if (c == '"' || c == '\\' || c == '\n') {
+            length += 2;
+        } else {
+            length++;
+        }
+    }
+
+    return length;
+}
+
+static size_t prometheus_capacity(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source) {
+    size_t label_length = sizeof("{host=\"\",process=\"\",pid=\"\"}") - 1;
+
+    label_length += escaped_length(source->hostname);
+    label_length += escaped_length(source->process);
+    label_length += 10;
+
+    if (source->service[0] != '\0') {
+        label_length += sizeof(",service=\"\"") - 1;
+        label_length += escaped_length(source->service);
+    }
+
+    if (source->instance[0] != '\0') {
+        label_length += sizeof(",instance=\"\"") - 1;
+        label_length += escaped_length(source->instance);
+    }
+
+    size_t capacity = 1;
+
+    for (size_t g = 0; g < group_count; g++) {
+        const metric_group_t *group = groups[g];
+
+        for (size_t i = 0; i < group->count; i++) {
+            const metric_desc_t *desc = &group->defs[i];
+
+            size_t value_length = desc->unit == METRIC_UNIT_TICKS ? 21 : 20;
+            size_t name_length = strlen(desc->name);
+            size_t line_length = sizeof("microagent_") - 1 + label_length + value_length + 2;
+
+            if (name_length > INT_MAX - line_length) {
+                return 0;
+            }
+
+            line_length += name_length;
+
+            if (line_length > INT_MAX - capacity) {
+                return 0;
+            }
+
+            capacity += line_length;
+        }
+    }
+
+    return capacity;
+}
 
 static int escape_label(const char *source, char *buffer, size_t capacity) {
     size_t used = 0;
@@ -130,5 +194,6 @@ static int prometheus_encode(const metric_group_t *const groups[], size_t group_
 
 const encoder_t encoder_prometheus = {
     .name = "prometheus",
+    .capacity = prometheus_capacity,
     .encode = prometheus_encode
 };
