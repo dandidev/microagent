@@ -204,7 +204,7 @@ int main(int argc, char **argv) {
                         transmission = TRANSMISSION_FAILED;
                     }
                 }
-            } else {
+            } else if (length < 0) {
                 log_error("Encoding failed");
             }
         }
