@@ -45,6 +45,11 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        config_print_version();
+        return 0;
+    }
+
     config_t config;
     process_t process;
     scheduler_t scheduler;

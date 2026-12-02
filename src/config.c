@@ -8,6 +8,10 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+void config_print_version(void) {
+    printf("MicroAgent %s\n", MICROAGENT_VERSION);
+}
+
 void config_print_help(void) {
     printf(
         "Usage: microagent [OPTIONS]\n"
