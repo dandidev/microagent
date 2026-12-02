@@ -31,6 +31,32 @@ Monitor a specific process with a custom configuration:
 ./microagent --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
 ```
 
+### Docker
+
+Build the MicroAgent Docker image:
+
+```bash
+docker build -t dandidev/microagent:latest .
+```
+
+Run MicroAgent using Docker:
+
+```bash
+docker run --rm --network host \
+    -e MICROAGENT_SERVICE=myapp \
+    -e MICROAGENT_TARGET_HOST=127.0.0.1 \
+    dandidev/microagent:latest
+```
+
+To start a complete monitoring environment with a demo application and VictoriaMetrics:
+
+```bash
+cd examples/standalone
+docker compose up
+```
+
+Open the VictoriaMetrics UI at http://localhost:8428/vmui/.
+
 ## Configuration
 
 MicroAgent can be configured through command-line arguments and environment variables.
