@@ -35,6 +35,7 @@ void config_print_help(void) {
         "\n"
         "General:\n"
         "  --help                   Show this help and exit\n"
+        "  --version                Show version and exit\n"
         "\n"
         "Environment variables:\n"
         "  MICROAGENT_PID           --pid\n"
@@ -49,7 +50,8 @@ void config_print_help(void) {
         "\n"
         "PID and process name cannot be set together in the same configuration layer.\n"
         "Without process selection, MicroAgent monitors itself.\n"
-        "Command-line options override environment variables.\n"
+        "Command-line options override valid environment settings.\n"
+        "Invalid environment settings are rejected.\n"
     );
 }
 

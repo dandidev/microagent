@@ -25,6 +25,7 @@ static size_t escaped_length(const char *source) {
 static size_t prometheus_capacity(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source) {
     if (source->pid < 0) {
         log_error("Invalid PID");
+        return 0;
     }
 
     size_t label_length = sizeof("{host=\"\",process=\"\",pid=\"\"}") - 1;
@@ -106,6 +107,7 @@ static int escape_label(const char *source, char *buffer, size_t capacity) {
 static int prometheus_encode(const metric_group_t *const groups[], size_t group_count, const metric_source_t *source, char *buffer, size_t capacity) {
     if (source->pid < 0) {
         log_error("Invalid PID");
+        return -1;
     }
 
     size_t used = 0;
