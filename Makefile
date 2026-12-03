@@ -47,7 +47,8 @@ SOURCES = src/main.c \
           src/config.c \
           src/collector.c \
           src/process.c \
-          src/log.c 
+          src/log.c \
+          src/signals.c
 
 ifeq ($(WITH_STATUS),1)
 SOURCES += src/collector_status.c

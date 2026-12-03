@@ -1,4 +1,3 @@
-#include <signal.h>
 #include <string.h>
 
 #include "encoder.h"
@@ -8,41 +7,15 @@
 #include "collector.h"
 #include "process.h"
 #include "log.h"
+#include "signals.h"
 
 #define MAX_ENCODER_CAPACITY (128 * 1024)
-
-static volatile sig_atomic_t running = 1;
 
 typedef enum {
     TRANSMISSION_PENDING,
     TRANSMISSION_ACTIVE,
     TRANSMISSION_FAILED
 } transmission_state_t;
-
-static void handle_signal(int sig) {
-    (void)sig;
-    running = 0;
-}
-
-static int signals_init(void) {
-    struct sigaction sa = {0};
-
-    sa.sa_handler = handle_signal;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-
-    if (sigaction(SIGINT, &sa, NULL) != 0 || sigaction(SIGTERM, &sa, NULL) != 0) {
-        return -1;
-    }
-
-    sa.sa_handler = SIG_IGN;
-
-    if (sigaction(SIGPIPE, &sa, NULL) != 0) {
-        return -1;
-    }
-
-    return 0;
-}
 
 int main(int argc, char **argv) {
 
@@ -160,7 +133,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    while (running) {
+    while (signals_running()) {
         if (!process_is_alive(&process)) {
             if (process.pid > 0) {
                 log_warn("Process lost: PID %ld", (long)process.pid);
