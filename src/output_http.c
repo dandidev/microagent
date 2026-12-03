@@ -136,7 +136,7 @@ static int http_init(const config_t *config) {
 
     memcpy(target_host, config->target_host, host_length + 1);
 #else
-    if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
+    if (inet_pton(AF_INET, config->target_host, &addr.sin_addr) != 1) {
         return -1;
     }
 #endif
