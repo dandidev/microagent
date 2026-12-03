@@ -9,6 +9,8 @@ WITH_STAT ?= 1
 WITH_IO ?= 1
 WITH_FD ?= 1
 WITH_DNS ?= 1
+WITH_OUTPUT_HTTP ?= 1
+WITH_OUTPUT_STDOUT ?= 1
 
 CPPFLAGS += -DMICROAGENT_VERSION=\"$(VERSION)\"
 CPPFLAGS += -DWITH_STATUS=$(WITH_STATUS)
@@ -16,6 +18,8 @@ CPPFLAGS += -DWITH_STAT=$(WITH_STAT)
 CPPFLAGS += -DWITH_IO=$(WITH_IO)
 CPPFLAGS += -DWITH_FD=$(WITH_FD)
 CPPFLAGS += -DWITH_DNS=$(WITH_DNS)
+CPPFLAGS += -DWITH_OUTPUT_HTTP=$(WITH_OUTPUT_HTTP)
+CPPFLAGS += -DWITH_OUTPUT_STDOUT=$(WITH_OUTPUT_STDOUT)
 
 LOG_LEVEL ?= INFO
 
@@ -36,7 +40,6 @@ TARGET = microagent
 SOURCES = src/main.c \
           src/procfs.c \
           src/output.c \
-          src/output_http.c \
           src/encoder.c \
           src/encoder_prometheus.c \
           src/metrics.c \
@@ -44,7 +47,7 @@ SOURCES = src/main.c \
           src/config.c \
           src/collector.c \
           src/process.c \
-          src/log.c
+          src/log.c 
 
 ifeq ($(WITH_STATUS),1)
 SOURCES += src/collector_status.c
@@ -60,6 +63,14 @@ endif
 
 ifeq ($(WITH_FD),1)
 SOURCES += src/collector_fd.c
+endif
+
+ifeq ($(WITH_OUTPUT_HTTP),1)
+SOURCES += src/output_http.c
+endif
+
+ifeq ($(WITH_OUTPUT_STDOUT),1)
+SOURCES += src/output_stdout.c
 endif
 
 HEADERS = $(wildcard include/*.h)

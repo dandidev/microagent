@@ -21,6 +21,9 @@ typedef struct {
     char target_host[256];
     uint16_t target_port;
     char target_path[256];
+
+    // Output
+    char output[10];
 } config_t;
 
 int config_init(config_t *config);
@@ -28,5 +31,6 @@ int config_load_env(config_t *config);
 int config_parse(config_t *config, int argc, char **argv);
 void config_print_help(void);
 void config_print_version(void);
+
 
 #endif

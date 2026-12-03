@@ -1,4 +1,5 @@
 #include "config.h"
+#include "output.h"
 
 #include <unistd.h>
 #include <string.h>
@@ -29,9 +30,20 @@ void config_print_help(void) {
         "  --interval <ms>          Collection interval (default: 1000)\n"
         "\n"
         "Output:\n"
+        #if WITH_OUTPUT_HTTP && WITH_OUTPUT_STDOUT
+        "  --output <name>          Output: http, stdout (default: http)\n"
+        #elif WITH_OUTPUT_HTTP
+        "  --output <name>          Output: http\n"
+        #elif WITH_OUTPUT_STDOUT
+        "  --output <name>          Output: stdout\n"
+        #else
+        "  No outputs enabled\n"
+        #endif
+        #if WITH_OUTPUT_HTTP
         "  --target-host <host>     Target host (default: 127.0.0.1)\n"
         "  --target-port <port>     Target port (default: 8428)\n"
         "  --target-path <path>     Target path (default: /api/v1/import/prometheus)\n"
+        #endif
         "\n"
         "General:\n"
         "  --help                   Show this help and exit\n"
@@ -44,6 +56,7 @@ void config_print_help(void) {
         "  MICROAGENT_SERVICE       --service\n"
         "  MICROAGENT_INSTANCE      --instance\n"
         "  MICROAGENT_INTERVAL      --interval\n"
+        "  MICROAGENT_OUTPUT        --output\n"
         "  MICROAGENT_TARGET_HOST   --target-host\n"
         "  MICROAGENT_TARGET_PORT   --target-port\n"
         "  MICROAGENT_TARGET_PATH   --target-path\n"
@@ -151,6 +164,14 @@ static int config_set_target_path(config_t *config, const char *value) {
     return parse_string(value, config->target_path, sizeof(config->target_path));
 }
 
+static int config_set_output(config_t *config, const char *value) {
+    if (output_find(value) == NULL) {
+        return -1;
+    }
+
+    return parse_string(value, config->output, sizeof(config->output));
+}
+
 int config_init(config_t *config) {
     if (config == NULL) {
         return -1;
@@ -162,6 +183,11 @@ int config_init(config_t *config) {
     config->interval_ms = 1000;
     config->target_port = 8428;
 
+    #if WITH_OUTPUT_HTTP
+        strcpy(config->output, "http");
+    #elif WITH_OUTPUT_STDOUT
+        strcpy(config->output, "stdout");
+    #endif
     strcpy(config->target_host, "127.0.0.1");
     strcpy(config->target_path, "/api/v1/import/prometheus");
 
@@ -238,6 +264,12 @@ int config_load_env(config_t *config) {
         return -1;
     }
 
+    value = getenv("MICROAGENT_OUTPUT");
+
+    if (value != NULL && config_set_output(config, value) != 0) {
+        return -1;
+    }
+
     return 0;
 }
 
@@ -304,6 +336,11 @@ int config_parse(config_t *config, int argc, char **argv) {
 
         } else if (strcmp(argument, "--target-path") == 0) {
             if (config_set_target_path(config, value) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--output") == 0) {
+            if (config_set_output(config, value) != 0) {
                 return -1;
             }
 

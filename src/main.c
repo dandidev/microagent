@@ -35,6 +35,12 @@ static int signals_init(void) {
         return -1;
     }
 
+    sa.sa_handler = SIG_IGN;
+
+    if (sigaction(SIGPIPE, &sa, NULL) != 0) {
+        return -1;
+    }
+
     return 0;
 }
 
@@ -118,6 +124,11 @@ int main(int argc, char **argv) {
     char buffer[capacity];
 
     log_debug("Encoder buffer capacity: %zu bytes", capacity);
+
+    if (output_select(config.output) != 0) {
+        log_error("Unknown output: %s", config.output);
+        return 1;
+    }
 
     if (output->init(&config) != 0) {
         log_error("Failed to initialize output");
