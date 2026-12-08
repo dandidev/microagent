@@ -430,3 +430,8 @@ Metric availability may depend on the Linux kernel version, kernel configuration
 ## Development Status
 
 This project is currently under active development and is not yet production-ready. The main goals are simplicity, minimal resource usage, and minimal dependencies.
+
+## License
+
+MicroAgent is licensed under the GNU General Public License v3.0.
+See the [LICENSE](LICENSE) file for details.
