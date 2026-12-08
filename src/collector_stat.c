@@ -1,8 +1,8 @@
 #include "collector_stat.h"
+#include "procfs.h"
 
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
 
 typedef enum {
     METRIC_MINOR_FAULTS,
@@ -100,7 +100,7 @@ static int stat_collect(pid_t pid, metric_group_t *group) {
         if (position == fields[next].position) {
             uint64_t value;
 
-            if (sscanf(ptr, "%" SCNu64, &value) != 1) {
+            if (procfs_parse_u64(ptr, PROCFS_FORMAT_FIELD, &value) != 0) {
                 return -1;
             }
 

@@ -1,8 +1,8 @@
 #include "collector_status.h"
+#include "procfs.h"
 
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
 
 typedef enum {
     METRIC_FD_SIZE,
@@ -130,9 +130,13 @@ static int status_collect(pid_t pid, metric_group_t *group) {
         }
 
         if (i < field_count) {
-            if (sscanf(line + fields[i].length, "%" SCNu64, &value) == 1) {
-                status_metric_id_t id = fields[i].metric_id;
+            status_metric_id_t id = fields[i].metric_id;
 
+            procfs_format_t format = status_metric_defs[id].unit == METRIC_UNIT_KILOBYTES
+                ? PROCFS_FORMAT_KB
+                : PROCFS_FORMAT_NUMBER;
+
+            if (procfs_parse_u64(line + fields[i].length, format, &value) == 0) {
                 group->values[id] = value;
                 group->valid |= (1ULL << id);
             }

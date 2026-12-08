@@ -1,8 +1,8 @@
 #include "collector_io.h"
+#include "procfs.h"
 
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
 
 typedef enum {
     METRIC_IO_RCHAR,
@@ -91,7 +91,7 @@ static int io_collect(pid_t pid, metric_group_t *group) {
         }
 
         if (i < field_count) {
-            if (sscanf(line + fields[i].length, "%" SCNu64, &value) == 1) {
+            if (procfs_parse_u64(line + fields[i].length, PROCFS_FORMAT_NUMBER, &value) == 0) {
                 io_metric_id_t id = fields[i].metric_id;
 
                 group->values[id] = value;
