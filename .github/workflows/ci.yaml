@@ -20,14 +20,17 @@ jobs:
           - name: default
             http: 1
             stdout: 1
+            dns: 1
 
           - name: http-only
             http: 1
             stdout: 0
+            dns: 1
 
           - name: stdout-only
             http: 0
             stdout: 1
+            dns: 0
 
     steps:
       - name: Checkout
@@ -40,7 +43,8 @@ jobs:
           make \
             CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2" \
             WITH_OUTPUT_HTTP=${{ matrix.http }} \
-            WITH_OUTPUT_STDOUT=${{ matrix.stdout }}
+            WITH_OUTPUT_STDOUT=${{ matrix.stdout }} \
+            WITH_DNS=${{ matrix.dns }}
 
       - name: Check version
         run: ./microagent --version
