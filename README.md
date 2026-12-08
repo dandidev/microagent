@@ -1,6 +1,6 @@
 # MicroAgent
 
-MicroAgent is a lightweight Linux process monitoring agent written in C, designed for ARM and x86_64 platforms, including embedded systems and resource-constrained environments such as Raspberry Pi. It collects process metrics directly from `/proc` and provides a modular architecture with pluggable encoders and outputs, currently supporting Prometheus text format over HTTP.
+MicroAgent is a lightweight Linux process monitoring agent written in C, designed for ARM and x86_64 platforms, including embedded systems and resource-constrained environments such as Raspberry Pi. It collects process metrics directly from `/proc` and provides a modular architecture with pluggable encoders and outputs, currently supporting Prometheus text format over HTTP and STDOUT.
 
 ## Quick Start
 
@@ -9,7 +9,7 @@ MicroAgent is a lightweight Linux process monitoring agent written in C, designe
 - Linux (ARM or x86_64)
 - GCC
 - GNU Make
-- A running VictoriaMetrics instance
+- A running VictoriaMetrics instance or compatible HTTP endpoint when using HTTP output (not required for STDOUT)
 
 ### Build
 
@@ -29,6 +29,12 @@ Monitor a specific process with a custom configuration:
 
 ```bash
 ./microagent --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
+```
+
+Write metrics directly to standard output without a metrics backend:
+
+```bash
+./microagent --output stdout
 ```
 
 ### Docker
@@ -81,7 +87,8 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
 | `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
-| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address or hostname (requires DNS support) |
+| `--output` | `MICROAGENT_OUTPUT` | `http` or `stdout` (see below) | Output selection (`http` or `stdout`) |
+| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address or hostname (hostname requires DNS support) |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 | `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
 
@@ -90,6 +97,37 @@ PID and process name are mutually exclusive within the same configuration level.
 If neither is specified, MicroAgent monitors itself.
 
 Service and instance are optional metric labels and do not affect process selection.
+
+### General Options
+
+```bash
+./microagent --help
+./microagent --version
+```
+
+Both options must be used on their own and exit without starting monitoring. Help displays the outputs available in the current build.
+
+### Output Selection
+
+MicroAgent supports one active output at a time. Both outputs use the same Prometheus text format.
+
+| Output | Description |
+| --- | --- |
+| `http` | Sends metrics to an HTTP endpoint using POST requests. |
+| `stdout` | Writes metrics directly to standard output without requiring a network connection or metrics backend. |
+
+HTTP is the default output when enabled. If HTTP is disabled and STDOUT is enabled, STDOUT becomes the default. Selecting an output that is not included in the build is rejected.
+
+The target host, port and path options are used only by the HTTP output. Configuration values are still validated according to the configuration rules above.
+
+STDOUT keeps metric data separate from operational logs, which are written to `stderr`.
+
+```bash
+./microagent --output stdout
+./microagent --output stdout > metrics.txt
+```
+
+STDOUT writes use non-blocking I/O with `poll()` when the output is temporarily not writable. A slow reader can delay metric collection. SIGINT and SIGTERM allow shutdown while waiting for a full pipe, but a partially written sample may remain in the output stream.
 
 ### Process Selection
 
@@ -166,6 +204,30 @@ Disabled collectors are completely excluded from the binary.
 
 See the collector documentation below for available build options.
 
+### Outputs
+
+Both outputs are enabled by default and can be disabled independently at compile time.
+
+| Build option | Default | Description |
+| --- | --- | --- |
+| `WITH_OUTPUT_HTTP` | `1` | Enable HTTP output |
+| `WITH_OUTPUT_STDOUT` | `1` | Enable STDOUT output |
+
+**Examples:**
+
+```bash
+# Build with both outputs
+make
+
+# Build with HTTP output only
+make WITH_OUTPUT_STDOUT=0
+
+# Build with STDOUT output only
+make WITH_OUTPUT_HTTP=0
+```
+
+Disabled outputs are excluded from the binary. Monitoring requires at least one enabled output.
+
 ### Logging
 
 The logging level is selected at compile time using the `LOG_LEVEL` build option.
@@ -203,7 +265,7 @@ DEBUG logging includes HTTP requests, metric payloads and HTTP response headers.
 
 ### DNS Support
 
-DNS resolution is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
+DNS resolution for HTTP output is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
 
 **Examples:**
 
@@ -241,6 +303,24 @@ docker build -t dandidev/microagent:latest .
 
 All compile-time configuration options are available as Docker build arguments.
 
+Build an image with STDOUT output only:
+
+```bash
+docker build \
+    --build-arg WITH_OUTPUT_HTTP=0 \
+    --build-arg WITH_OUTPUT_STDOUT=1 \
+    -t dandidev/microagent:stdout .
+```
+
+Build an image with HTTP output only:
+
+```bash
+docker build \
+    --build-arg WITH_OUTPUT_HTTP=1 \
+    --build-arg WITH_OUTPUT_STDOUT=0 \
+    -t dandidev/microagent:http .
+```
+
 ### Run
 
 ```bash
@@ -248,6 +328,18 @@ docker run --rm --network host dandidev/microagent:latest
 ```
 
 Both IP-based and hostname-based HTTP targets are supported when DNS support is enabled.
+
+Run the default image with STDOUT output and no network access:
+
+```bash
+docker run --rm --network none dandidev/microagent:latest --output stdout
+```
+
+Run the STDOUT-only image using its default output:
+
+```bash
+docker run --rm --network none dandidev/microagent:stdout
+```
 
 ### Demo Application
 
@@ -291,7 +383,7 @@ MicroAgent can be restarted independently without interrupting the monitored app
 
 ### Connection Recovery
 
-MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
+When using HTTP output, MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
 
 ## Collector Documentation
 
