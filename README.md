@@ -6,16 +6,61 @@ MicroAgent is a lightweight Linux process monitoring agent written in C, designe
 
 ### Requirements
 
-- Linux (ARM or x86_64)
-- GCC
-- GNU Make
+- Linux (AMD64, ARM64 or ARMv7)
 - A running VictoriaMetrics instance or compatible HTTP endpoint when using HTTP output (not required for STDOUT)
 
-### Build
+### Download
+
+Prebuilt, statically linked Linux binaries are available from [GitHub Releases](https://github.com/dandidev/microagent/releases).
+
+| Architecture | Release archive |
+| --- | --- |
+| AMD64 (x86_64) | `microagent-0.1.0-linux-amd64.tar.gz` |
+| ARM64 (aarch64) | `microagent-0.1.0-linux-arm64.tar.gz` |
+| ARMv7 (32-bit ARM) | `microagent-0.1.0-linux-armv7.tar.gz` |
+
+Download the archive for your architecture and the accompanying `SHA256SUMS` file. For example, on AMD64:
 
 ```bash
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf microagent-0.1.0-linux-amd64.tar.gz
+cd microagent-0.1.0-linux-amd64
+./microagent --version
+```
+
+Official binaries include all collectors, both outputs and DNS support, with INFO logging enabled. No compiler or additional runtime libraries are required.
+
+### Build from Source
+
+To build MicroAgent yourself, you need:
+
+- Linux (AMD64, ARM64 or ARMv7)
+- GCC and libc development headers
+- GNU Make
+- Git (when cloning the repository)
+
+Clone the repository and build the 0.1.0 release:
+
+```bash
+git clone https://github.com/dandidev/microagent.git
+cd microagent
+git checkout v0.1.0
 make
 ```
+
+Verify the build:
+
+```bash
+./microagent --version
+```
+
+The default build includes all collectors, both outputs and DNS support, with INFO logging enabled. To create a customized build, pass the desired build options to Make. For example, to build without HTTP or DNS support:
+
+```bash
+make WITH_OUTPUT_HTTP=0 WITH_DNS=0
+```
+
+See [Build Configuration](#build-configuration) for all available options. To build a Docker image from source, see [Docker Support](#docker-support).
 
 ### Run
 
@@ -39,11 +84,7 @@ Write metrics directly to standard output without a metrics backend:
 
 ### Docker
 
-Build the MicroAgent Docker image:
-
-```bash
-docker build -t dandidev/microagent:latest .
-```
+Official Docker images are available from GitHub Container Registry (GHCR) for AMD64, ARM64 and ARMv7.
 
 Run MicroAgent using Docker:
 
@@ -51,12 +92,13 @@ Run MicroAgent using Docker:
 docker run --rm --network host \
     -e MICROAGENT_SERVICE=myapp \
     -e MICROAGENT_TARGET_HOST=127.0.0.1 \
-    dandidev/microagent:latest
+    ghcr.io/dandidev/microagent:0.1.0
 ```
 
-To start a complete monitoring environment with a demo application and VictoriaMetrics:
+To start a complete monitoring environment with a demo application and VictoriaMetrics, build the local MicroAgent image from the repository root and start the Compose example:
 
 ```bash
+docker build -t dandidev/microagent:latest .
 cd examples/standalone
 docker compose up
 ```
@@ -192,10 +234,8 @@ Individual collectors can be disabled at compile time using their corresponding 
 ```bash
 # Build with all collectors
 make
-
 # Disable the IO collector
 make WITH_IO=0
-
 # Disable multiple collectors
 make WITH_IO=0 WITH_FD=0
 ```
@@ -218,10 +258,8 @@ Both outputs are enabled by default and can be disabled independently at compile
 ```bash
 # Build with both outputs
 make
-
 # Build with HTTP output only
 make WITH_OUTPUT_STDOUT=0
-
 # Build with STDOUT output only
 make WITH_OUTPUT_HTTP=0
 ```
@@ -244,13 +282,10 @@ The logging level is selected at compile time using the `LOG_LEVEL` build option
 ```bash
 # Build with the default logging level
 make
-
 # Build with warnings and errors only
 make LOG_LEVEL=WARN
-
 # Build with detailed debug logging
 make LOG_LEVEL=DEBUG
-
 # Combine collector and logging options
 make WITH_IO=0 LOG_LEVEL=WARN
 ```
@@ -272,7 +307,6 @@ DNS resolution for HTTP output is enabled by default and can be disabled at comp
 ```bash
 # Build with DNS support
 make
-
 # Build without DNS support
 make WITH_DNS=0
 ```
@@ -294,6 +328,14 @@ DNS resolution uses libc and requires no additional library dependencies.
 MicroAgent provides a minimal Docker image based on `scratch`.
 
 The binary is statically linked against musl libc using a multi-stage build. The final image contains only the executable, without a shell, package manager or additional runtime libraries.
+
+### Published Images
+
+```bash
+docker pull ghcr.io/dandidev/microagent:0.1.0
+```
+
+The `latest` tag is also available. Use a versioned tag for reproducible deployments. Docker selects the image for the host architecture automatically.
 
 ### Build
 
@@ -324,7 +366,7 @@ docker build \
 ### Run
 
 ```bash
-docker run --rm --network host dandidev/microagent:latest
+docker run --rm --network host ghcr.io/dandidev/microagent:0.1.0
 ```
 
 Both IP-based and hostname-based HTTP targets are supported when DNS support is enabled.
@@ -332,7 +374,7 @@ Both IP-based and hostname-based HTTP targets are supported when DNS support is 
 Run the default image with STDOUT output and no network access:
 
 ```bash
-docker run --rm --network none dandidev/microagent:latest --output stdout
+docker run --rm --network none ghcr.io/dandidev/microagent:0.1.0 --output stdout
 ```
 
 Run the STDOUT-only image using its default output:
@@ -429,9 +471,14 @@ Metric availability may depend on the Linux kernel version, kernel configuration
 
 ## Development Status
 
-This project is currently under active development and is not yet production-ready. The main goals are simplicity, minimal resource usage, and minimal dependencies.
+MicroAgent 0.1.0 is the first public release. The project is under active development. The main goals are simplicity, minimal resource usage, and minimal dependencies.
+
+AMD64 has been tested natively on Linux. ARM64 and ARMv7 builds have passed functional smoke tests under QEMU; native ARM hardware validation is still pending.
+
+This is an early release. Evaluate MicroAgent in your target environment before using it in production.
 
 ## License
 
 MicroAgent is licensed under the GNU General Public License v3.0.
+
 See the [LICENSE](LICENSE) file for details.
