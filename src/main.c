@@ -148,6 +148,11 @@ int main(int argc, char **argv) {
             source.pid = 0;
 
             if (process_discover(&process) != 0) {
+                // Skip waiting if shutdown was requested
+                if (!signals_running()) {
+                    break;
+                }
+
                 if (scheduler_wait_next(&scheduler) != 0) {
                     log_error("Scheduler wait failed");
                     output->cleanup();
@@ -194,7 +199,7 @@ int main(int argc, char **argv) {
                     }
 
                     log_debug("Metrics sent successfully");
-                } else {
+                } else if (signals_running()) {
                     if (transmission != TRANSMISSION_FAILED) {
                         log_warn("Metrics transmission failed");
                         transmission = TRANSMISSION_FAILED;
@@ -203,6 +208,11 @@ int main(int argc, char **argv) {
             } else if (length < 0) {
                 log_error("Encoding failed");
             }
+        }
+
+        // Skip waiting if shutdown was requested
+        if (!signals_running()) {
+            break;
         }
 
         if (scheduler_wait_next(&scheduler) != 0) {
