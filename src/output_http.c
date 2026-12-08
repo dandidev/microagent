@@ -215,6 +215,39 @@ static int send_request(int fd, const char *header, size_t header_length, const 
     return message.msg_iovlen == 0 ? 0 : -1;
 }
 
+static int parse_status_line(const char *response, int *major, int *minor, int *status_code) {
+    const char *end = strstr(response, "\r\n");
+
+    if (end == NULL || end - response < 13) {
+        return -1;
+    }
+
+    // Validate HTTP version format
+    if (memcmp(response, "HTTP/", 5) != 0 ||
+        response[5] < '0' || response[5] > '9' ||
+        response[6] != '.' ||
+        response[7] < '0' || response[7] > '9' ||
+        response[8] != ' ') {
+        return -1;
+    }
+
+    // Validate status code format and range
+    if (response[9] < '1' || response[9] > '5' ||
+        response[10] < '0' || response[10] > '9' ||
+        response[11] < '0' || response[11] > '9' ||
+        response[12] != ' ') {
+        return -1;
+    }
+
+    // Convert validated digits
+    *major = response[5] - '0';
+    *minor = response[7] - '0';
+
+    *status_code = (response[9] - '0') * 100 + (response[10] - '0') * 10 + (response[11] - '0');
+
+    return 0;
+}
+
 static int receive_response(void) {
     char response[2048];
     size_t used = 0;
@@ -256,7 +289,7 @@ static int receive_response(void) {
     int major = 0;
     int minor = 0;
 
-    if (sscanf(response, "HTTP/%d.%d %d", &major, &minor, &status_code) != 3) {
+    if (parse_status_line(response, &major, &minor, &status_code) != 0) {
         http_disconnect();
         return -1;
     }
