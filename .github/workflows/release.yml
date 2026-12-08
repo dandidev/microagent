@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare release metadata
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and package binaries
+        run: |
+          mkdir -p dist
+
+          for arch in amd64 arm64 armv7; do
+            platform="linux/$arch"
+
+            if [ "$arch" = "armv7" ]; then
+              platform="linux/arm/v7"
+            fi
+
+            docker buildx build \
+              --platform "$platform" \
+              --load \
+              -t "microagent-release:$arch" .
+
+            test "$(docker run --rm --platform "$platform" \
+              "microagent-release:$arch" --version)" \
+              = "MicroAgent $VERSION"
+
+            container=$(docker create --platform "$platform" \
+              "microagent-release:$arch")
+
+            package="microagent-${VERSION}-linux-${arch}"
+
+            mkdir -p "$package"
+
+            docker cp "$container:/microagent" "$package/microagent"
+            docker rm "$container"
+
+            chmod +x "$package/microagent"
+            cp LICENSE "$package/"
+
+            tar -czf "dist/$package.tar.gz" "$package"
+            rm -r "$package"
+          done
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and publish Docker images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/* \
+            --verify-tag \
+            --title "MicroAgent $VERSION" \
+            --generate-notes
