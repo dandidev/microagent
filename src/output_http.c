@@ -135,27 +135,13 @@ static int http_init(const config_t *config) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(config->target_port);
 
-#if WITH_DNS
-    size_t host_length = strlen(config->target_host);
-
-    if (host_length == 0 || host_length >= sizeof(target_host)) {
-        return -1;
-    }
-
-    for (size_t i = 0; i < host_length; i++) {
-        unsigned char c = (unsigned char)config->target_host[i];
-
-        if (c <= 32 || c == 127) {
+    #if WITH_DNS
+        strcpy(target_host, config->target_host);
+    #else
+        if (inet_pton(AF_INET, config->target_host, &addr.sin_addr) != 1) {
             return -1;
         }
-    }
-
-    memcpy(target_host, config->target_host, host_length + 1);
-#else
-    if (inet_pton(AF_INET, config->target_host, &addr.sin_addr) != 1) {
-        return -1;
-    }
-#endif
+    #endif
 
     int length = snprintf(request_header, sizeof(request_header),
         "POST %s HTTP/1.1\r\n"
@@ -169,12 +155,12 @@ static int http_init(const config_t *config) {
 
     log_info("HTTP endpoint: http://%s:%u%s", config->target_host, (unsigned int)config->target_port, config->target_path);
 
-#if WITH_DNS
-    /* Initial resolution failure is not fatal */
-    if (signals_running() && http_resolve() != 0) {
-        log_debug("Initial host resolution failed");
-    }
-#endif
+    #if WITH_DNS
+        /* Initial resolution failure is not fatal */
+        if (signals_running() && http_resolve() != 0) {
+            log_debug("Initial host resolution failed");
+        }
+    #endif
 
     return 0;
 }

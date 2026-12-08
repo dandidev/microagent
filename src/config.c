@@ -8,6 +8,9 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
+#if WITH_OUTPUT_HTTP && !WITH_DNS
+#include <arpa/inet.h>
+#endif
 
 void config_print_version(void) {
     printf("MicroAgent %s\n", MICROAGENT_VERSION);
@@ -138,6 +141,30 @@ static int config_set_interval(config_t *config, const char *value) {
     return 0;
 }
 
+static int config_set_target_host(config_t *config, const char *value) {
+    if (value == NULL) {
+        return -1;
+    }
+
+    // Reject whitespace and control characters
+    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
+        if (*p <= 32 || *p == 127) {
+            return -1;
+        }
+    }
+
+    #if WITH_OUTPUT_HTTP && !WITH_DNS
+        // Require a numeric IPv4 address without DNS support
+        struct in_addr address;
+
+        if (inet_pton(AF_INET, value, &address) != 1) {
+            return -1;
+        }
+    #endif
+
+    return parse_string(value, config->target_host, sizeof(config->target_host));
+}
+
 static int config_set_target_port(config_t *config, const char *value) {
     uint64_t number;
 
@@ -248,7 +275,7 @@ int config_load_env(config_t *config) {
 
     value = getenv("MICROAGENT_TARGET_HOST");
 
-    if (value != NULL && parse_string(value, config->target_host, sizeof(config->target_host)) != 0) {
+    if (value != NULL && config_set_target_host(config, value) != 0) {
         return -1;
     }
 
@@ -325,7 +352,7 @@ int config_parse(config_t *config, int argc, char **argv) {
             }
 
         } else if (strcmp(argument, "--target-host") == 0) {
-            if (parse_string(value, config->target_host, sizeof(config->target_host)) != 0) {
+            if (config_set_target_host(config, value) != 0) {
                 return -1;
             }
 
