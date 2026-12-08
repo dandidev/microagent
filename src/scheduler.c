@@ -1,6 +1,7 @@
 #include <errno.h>
 
 #include "scheduler.h"
+#include "signals.h"
 
 int scheduler_init(scheduler_t *scheduler, uint32_t interval_ms) {
     if (scheduler == NULL || interval_ms == 0) {
@@ -51,7 +52,7 @@ int scheduler_wait_next(scheduler_t *scheduler) {
 
         // Wait until next
 
-        int result = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &scheduler->next, NULL);
+        int result = signals_wait_until(&scheduler->next);
 
         if (result == EINTR) {
             return 0;

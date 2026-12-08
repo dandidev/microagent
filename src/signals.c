@@ -2,6 +2,8 @@
 
 #include <signal.h>
 #include <stddef.h>
+#include <errno.h>
+#include <sys/select.h>
 
 // Signal-safe shutdown flag
 static volatile sig_atomic_t running = 1;
@@ -42,4 +44,64 @@ int signals_init(void) {
 
 bool signals_running(void) {
     return running != 0;
+}
+
+int signals_wait_until(const struct timespec *deadline) {
+    if (deadline == NULL) {
+        return EINVAL;
+    }
+
+    sigset_t mask;
+    sigset_t previous_mask;
+
+    // Block shutdown signals before checking the running state
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+
+    if (sigprocmask(SIG_BLOCK, &mask, &previous_mask) != 0) {
+        return errno;
+    }
+
+    int result = 0;
+
+    if (!signals_running()) {
+        result = EINTR;
+    } else {
+        struct timespec now;
+
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            result = errno;
+        } else {
+            // Calculate the remaining time until the deadline
+            struct timespec timeout;
+
+            timeout.tv_sec = deadline->tv_sec - now.tv_sec;
+            timeout.tv_nsec = deadline->tv_nsec - now.tv_nsec;
+
+            if (timeout.tv_nsec < 0) {
+                timeout.tv_sec--;
+                timeout.tv_nsec += 1000000000L;
+            }
+
+            // Wait only if the deadline has not passed
+            if (timeout.tv_sec > 0 || (timeout.tv_sec == 0 && timeout.tv_nsec > 0)) {
+                // Atomically restore the previous signal mask and wait
+                if (pselect(0, NULL, NULL, NULL, &timeout, &previous_mask) < 0) {
+                    result = errno;
+                }
+            }
+        }
+    }
+
+    // Restore the original signal mask
+    if (sigprocmask(SIG_SETMASK, &previous_mask, NULL) != 0) {
+        return errno;
+    }
+
+    if (!signals_running()) {
+        return EINTR;
+    }
+
+    return result;
 }
