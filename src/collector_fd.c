@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <dirent.h>
 #include <errno.h>
+#include <unistd.h>
 
 typedef enum {
     METRIC_FD_OPEN,
@@ -66,6 +67,11 @@ static int fd_collect(pid_t pid, metric_group_t *group) {
 
     if (read_error || close_error) {
         return -1;
+    }
+
+    // Exclude the directory descriptor during self-monitoring
+    if (pid == getpid() && count > 0) {
+        count--;
     }
 
     group->values[METRIC_FD_OPEN] = count;
