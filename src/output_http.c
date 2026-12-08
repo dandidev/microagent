@@ -1,5 +1,6 @@
 #include "output_http.h"
 #include "log.h"
+#include "signals.h"
 
 #include <sys/socket.h>
 #include <sys/uio.h>
@@ -74,12 +75,21 @@ static void http_disconnect(void) {
 }
 
 static int http_connect(void) {
+    if (!signals_running()) {
+        return -1;
+    }
+
     if (sockfd >= 0) {
         return 0;
     }
 
 #if WITH_DNS
     if (!resolved && http_resolve() != 0) {
+        return -1;
+    }
+
+    // Check shutdown state after DNS resolution
+    if (!signals_running()) {
         return -1;
     }
 #endif
@@ -94,6 +104,12 @@ static int http_connect(void) {
                    &timeout, sizeof(timeout)) != 0 ||
         setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO,
                    &timeout, sizeof(timeout)) != 0) {
+        http_disconnect();
+        return -1;
+    }
+
+    // Skip connection if shutdown was requested
+    if (!signals_running()) {
         http_disconnect();
         return -1;
     }
@@ -155,7 +171,7 @@ static int http_init(const config_t *config) {
 
 #if WITH_DNS
     /* Initial resolution failure is not fatal */
-    if (http_resolve() != 0) {
+    if (signals_running() && http_resolve() != 0) {
         log_debug("Initial host resolution failed");
     }
 #endif
@@ -170,7 +186,7 @@ static int send_request(int fd, const char *header, size_t header_length, const 
     };
     struct msghdr message = {.msg_iov = buffers, .msg_iovlen = 2};
 
-    while (message.msg_iovlen > 0) {
+    while (message.msg_iovlen > 0 && signals_running()) {
         ssize_t sent = sendmsg(fd, &message, MSG_NOSIGNAL);
 
         if (sent < 0 && errno == EINTR) {
@@ -195,7 +211,8 @@ static int send_request(int fd, const char *header, size_t header_length, const 
         }
     }
 
-    return 0;
+    // Fail if shutdown interrupted the request
+    return message.msg_iovlen == 0 ? 0 : -1;
 }
 
 static int receive_response(void) {
@@ -206,7 +223,7 @@ static int receive_response(void) {
     response[0] = '\0';
 
     /* Read the complete HTTP response header */
-    while (used < sizeof(response) - 1) {
+    while (used < sizeof(response) - 1 && signals_running()) {
         ssize_t received = recv(sockfd, response + used, sizeof(response) - used - 1, 0);
 
         if (received < 0 && errno == EINTR) {
@@ -308,7 +325,7 @@ static int receive_response(void) {
 }
 
 static int http_send(const char *data, size_t length) {
-    if (data == NULL || length == 0) {
+    if (data == NULL || length == 0 || !signals_running()) {
         return -1;
     }
 
