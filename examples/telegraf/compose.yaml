@@ -1,0 +1,65 @@
+services:
+  demo1:
+    image: dandidev/microagent-demo:latest
+    networks:
+      - ingestion
+
+  demo2:
+    image: dandidev/microagent-demo:latest
+    networks:
+      - ingestion
+
+  microagent1:
+    image: ghcr.io/dandidev/microagent:0.1.0
+    pid: "service:demo1"
+    depends_on:
+      - demo1
+      - telegraf
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: demo1
+      MICROAGENT_TARGET_HOST: telegraf
+    networks:
+      - ingestion
+
+  microagent2:
+    image: ghcr.io/dandidev/microagent:0.1.0
+    pid: "service:demo2"
+    depends_on:
+      - demo2
+      - telegraf
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: demo2
+      MICROAGENT_TARGET_HOST: telegraf
+    networks:
+      - ingestion
+
+  telegraf:
+    build: .
+    networks:
+      - ingestion
+      - monitoring
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    command:
+      - "-promscrape.config=/etc/victoriametrics/scrape.yaml"
+      - "-storageDataPath=/victoria-metrics-data"
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - ./scrape.yaml:/etc/victoriametrics/scrape.yaml:ro
+      - metrics-data:/victoria-metrics-data
+    networks:
+      - monitoring
+
+volumes:
+  metrics-data:
+
+networks:
+  ingestion:
+    internal: true
+  monitoring:

@@ -401,13 +401,14 @@ docker run --rm dandidev/microagent-demo:latest
 
 ### Docker Compose Examples
 
-Three Docker Compose examples are available:
+The following Docker Compose examples are available:
 
 | Example | Description |
 |---|---|
 | `examples/sidecar/` | Application and MicroAgent with an existing metrics backend. |
 | `examples/standalone/` | Complete monitoring environment with VictoriaMetrics. |
 | `examples/multiple/` | Multiple independently monitored applications with a shared metrics backend. |
+| `examples/telegraf/` | Push-to-pull monitoring through a minimal Telegraf gateway. |
 
 ### Process Isolation
 
