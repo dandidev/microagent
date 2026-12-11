@@ -130,7 +130,7 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
 | `--output` | `MICROAGENT_OUTPUT` | `http` or `stdout` (see below) | Output selection (`http` or `stdout`) |
-| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 or IPv6 address, or a hostname that resolves to IPv4 (requires DNS support) |
+| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 or IPv6 address, or a hostname (requires DNS support) |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 | `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
 
@@ -311,13 +311,11 @@ make
 make WITH_DNS=0
 ```
 
-With DNS support enabled, hostnames resolve to IPv4 addresses.
-
-Hostnames are resolved at startup and when reconnecting. Failed resolution attempts are retried during subsequent transmission attempts.
+With DNS support enabled, hostnames can resolve to IPv4 and IPv6 addresses. MicroAgent resolves a hostname when opening a connection, starting with the first transmission attempt. It tries the returned addresses in libc order and discards the list after the connection attempt. Failed resolution or connection attempts are retried during subsequent transmission attempts.
 
 Numeric IPv4 and IPv6 destinations work with or without DNS support.
 
-No name resolution is performed while an active connection is maintained.
+MicroAgent reuses an active HTTP connection without another lookup. A new connection resolves the hostname again. Each address attempt uses the existing three-second socket timeout, so several stalled addresses can delay a transmission cycle.
 
 For IPv6, use a bare literal or one pair of brackets, for example `--target-host ::1 --target-port 8428` or `--target-host '[::1]' --target-port 8428`. Set the port separately for both forms.
 
@@ -371,7 +369,7 @@ docker build \
 docker run --rm --network host ghcr.io/dandidev/microagent:0.1.0
 ```
 
-Numeric IPv4 and IPv6 HTTP targets work in both DNS build configurations. Hostname targets require DNS support and resolve to IPv4.
+Numeric IPv4 and IPv6 HTTP targets work in both DNS build configurations. Hostname targets require DNS support and can resolve to IPv4 and IPv6.
 
 Run the default image with STDOUT output and no network access:
 

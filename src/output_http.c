@@ -29,34 +29,7 @@ static int sockfd = -1;
 
 #if WITH_DNS
 static char target_host[256];
-static bool resolved = false;
-
-static int http_resolve(void) {
-    resolved = false;
-
-    struct addrinfo hints = {0};
-    struct addrinfo *result = NULL;
-
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-
-    int rc = getaddrinfo(target_host, NULL, &hints, &result);
-
-    if (rc != 0) {
-        log_debug("Host resolution failed for %s: %s", target_host, gai_strerror(rc));
-        return -1;
-    }
-
-    addr.ipv4.sin_addr = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
-
-    freeaddrinfo(result);
-
-    resolved = true;
-
-    log_debug("Host resolved: %s", target_host);
-
-    return 0;
-}
+static char target_service[6];
 #endif
 
 static void http_disconnect(void) {
@@ -64,10 +37,25 @@ static void http_disconnect(void) {
         close(sockfd);
         sockfd = -1;
     }
+}
 
-#if WITH_DNS
-    resolved = false;
-#endif
+static int http_connect_address(int family, int type, int protocol, const struct sockaddr *address, socklen_t length) {
+    int fd = socket(family, type, protocol);
+
+    if (fd < 0) {
+        return -1;
+    }
+
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        !signals_running() || connect(fd, address, length) != 0) {
+        close(fd);
+        return -1;
+    }
+
+    sockfd = fd;
+    log_info("HTTP connected");
+    return 0;
 }
 
 static int http_connect(void) {
@@ -80,45 +68,37 @@ static int http_connect(void) {
     }
 
 #if WITH_DNS
-    if (target_host[0] != '\0' && !resolved && http_resolve() != 0) {
-        return -1;
-    }
+    if (addr_length == 0) {
+        struct addrinfo hints = {
+            .ai_family = AF_UNSPEC,
+            .ai_socktype = SOCK_STREAM,
+            .ai_protocol = IPPROTO_TCP,
+            .ai_flags = AI_NUMERICSERV
+        };
+        struct addrinfo *result = NULL;
+        int rc = getaddrinfo(target_host, target_service, &hints, &result);
 
-    // Check shutdown state after DNS resolution
-    if (!signals_running()) {
-        return -1;
+        if (rc != 0) {
+            log_debug("Host resolution failed for %s: %s", target_host, gai_strerror(rc));
+            return -1;
+        }
+
+        int status = -1;
+        for (const struct addrinfo *candidate = result; candidate != NULL && signals_running(); candidate = candidate->ai_next) {
+            status = http_connect_address(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol,
+                                          candidate->ai_addr, candidate->ai_addrlen);
+            if (status == 0) {
+                break;
+            }
+        }
+
+        freeaddrinfo(result);
+        return status;
     }
 #endif
 
     int family = addr_length == sizeof(addr.ipv6) ? AF_INET6 : AF_INET;
-    sockfd = socket(family, SOCK_STREAM, 0);
-
-    if (sockfd < 0) {
-        return -1;
-    }
-
-    if (setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO,
-                   &timeout, sizeof(timeout)) != 0 ||
-        setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO,
-                   &timeout, sizeof(timeout)) != 0) {
-        http_disconnect();
-        return -1;
-    }
-
-    // Skip connection if shutdown was requested
-    if (!signals_running()) {
-        http_disconnect();
-        return -1;
-    }
-
-    if (connect(sockfd, (struct sockaddr *)&addr, addr_length) != 0) {
-        http_disconnect();
-        return -1;
-    }
-
-    log_info("HTTP connected");
-
-    return 0;
+    return http_connect_address(family, SOCK_STREAM, 0, (const struct sockaddr *)&addr, addr_length);
 }
 
 static int http_init(const config_t *config) {
@@ -133,16 +113,14 @@ static int http_init(const config_t *config) {
     bool ipv6 = addr_length == sizeof(addr.ipv6);
     if (ipv6) {
         addr.ipv6.sin6_port = htons(config->target_port);
-    } else {
-        addr.ipv4.sin_family = AF_INET;
+    } else if (addr_length != 0) {
         addr.ipv4.sin_port = htons(config->target_port);
-        addr_length = sizeof(addr.ipv4);
     }
 
     #if WITH_DNS
-        target_host[0] = '\0';
-        if (config->target_address_length == 0) {
+        if (addr_length == 0) {
             strcpy(target_host, config->target_host);
+            snprintf(target_service, sizeof(target_service), "%u", (unsigned int)config->target_port);
         }
     #endif
 
@@ -159,13 +137,6 @@ static int http_init(const config_t *config) {
     }
 
     log_info("HTTP endpoint: http://%s%s%s:%u%s", left_bracket, config->target_host, right_bracket, (unsigned int)config->target_port, config->target_path);
-
-    #if WITH_DNS
-        /* Initial resolution failure is not fatal */
-        if (target_host[0] != '\0' && signals_running() && http_resolve() != 0) {
-            log_debug("Initial host resolution failed");
-        }
-    #endif
 
     return 0;
 }
