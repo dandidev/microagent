@@ -3,6 +3,14 @@
 
 #include <stdint.h>
 #include <sys/types.h>
+#if WITH_OUTPUT_HTTP
+#include <netinet/in.h>
+
+typedef union {
+    struct sockaddr_in ipv4;
+    struct sockaddr_in6 ipv6;
+} target_address_t;
+#endif
 
 typedef struct {
     // Process selection
@@ -21,6 +29,10 @@ typedef struct {
     char target_host[256];
     uint16_t target_port;
     char target_path[256];
+#if WITH_OUTPUT_HTTP
+    target_address_t target_address;
+    socklen_t target_address_length;
+#endif
 
     // Output
     char output[10];

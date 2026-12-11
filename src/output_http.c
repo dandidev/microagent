@@ -10,11 +10,11 @@
 #include <string.h>
 #include <strings.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <sys/time.h>
 
 #if WITH_DNS
 #include <netdb.h>
-#include <stdbool.h>
 #endif
 
 static const struct timeval timeout = {
@@ -22,7 +22,8 @@ static const struct timeval timeout = {
     .tv_usec = 0
 };
 
-static struct sockaddr_in addr;
+static target_address_t addr;
+static socklen_t addr_length;
 static char request_header[640];
 static int sockfd = -1;
 
@@ -32,11 +33,6 @@ static bool resolved = false;
 
 static int http_resolve(void) {
     resolved = false;
-
-    if (inet_pton(AF_INET, target_host, &addr.sin_addr) == 1) {
-        resolved = true;
-        return 0;
-    }
 
     struct addrinfo hints = {0};
     struct addrinfo *result = NULL;
@@ -51,7 +47,7 @@ static int http_resolve(void) {
         return -1;
     }
 
-    addr.sin_addr = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
+    addr.ipv4.sin_addr = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
 
     freeaddrinfo(result);
 
@@ -84,7 +80,7 @@ static int http_connect(void) {
     }
 
 #if WITH_DNS
-    if (!resolved && http_resolve() != 0) {
+    if (target_host[0] != '\0' && !resolved && http_resolve() != 0) {
         return -1;
     }
 
@@ -94,7 +90,8 @@ static int http_connect(void) {
     }
 #endif
 
-    sockfd = socket(AF_INET, SOCK_STREAM, 0);
+    int family = addr_length == sizeof(addr.ipv6) ? AF_INET6 : AF_INET;
+    sockfd = socket(family, SOCK_STREAM, 0);
 
     if (sockfd < 0) {
         return -1;
@@ -114,7 +111,7 @@ static int http_connect(void) {
         return -1;
     }
 
-    if (connect(sockfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    if (connect(sockfd, (struct sockaddr *)&addr, addr_length) != 0) {
         http_disconnect();
         return -1;
     }
@@ -131,33 +128,41 @@ static int http_init(const config_t *config) {
 
     http_disconnect();
 
-    addr = (struct sockaddr_in){0};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(config->target_port);
+    addr = config->target_address;
+    addr_length = config->target_address_length;
+    bool ipv6 = addr_length == sizeof(addr.ipv6);
+    if (ipv6) {
+        addr.ipv6.sin6_port = htons(config->target_port);
+    } else {
+        addr.ipv4.sin_family = AF_INET;
+        addr.ipv4.sin_port = htons(config->target_port);
+        addr_length = sizeof(addr.ipv4);
+    }
 
     #if WITH_DNS
-        strcpy(target_host, config->target_host);
-    #else
-        if (inet_pton(AF_INET, config->target_host, &addr.sin_addr) != 1) {
-            return -1;
+        target_host[0] = '\0';
+        if (config->target_address_length == 0) {
+            strcpy(target_host, config->target_host);
         }
     #endif
 
+    const char *left_bracket = ipv6 ? "[" : "";
+    const char *right_bracket = ipv6 ? "]" : "";
     int length = snprintf(request_header, sizeof(request_header),
         "POST %s HTTP/1.1\r\n"
-        "Host: %s:%u\r\n"
+        "Host: %s%s%s:%u\r\n"
         "Content-Type: text/plain\r\n",
-        config->target_path, config->target_host, (unsigned int)config->target_port);
+        config->target_path, left_bracket, config->target_host, right_bracket, (unsigned int)config->target_port);
 
     if (length < 0 || (size_t)length >= sizeof(request_header)) {
         return -1;
     }
 
-    log_info("HTTP endpoint: http://%s:%u%s", config->target_host, (unsigned int)config->target_port, config->target_path);
+    log_info("HTTP endpoint: http://%s%s%s:%u%s", left_bracket, config->target_host, right_bracket, (unsigned int)config->target_port, config->target_path);
 
     #if WITH_DNS
         /* Initial resolution failure is not fatal */
-        if (signals_running() && http_resolve() != 0) {
+        if (target_host[0] != '\0' && signals_running() && http_resolve() != 0) {
             log_debug("Initial host resolution failed");
         }
     #endif

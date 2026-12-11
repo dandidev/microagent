@@ -8,8 +8,9 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
-#if WITH_OUTPUT_HTTP && !WITH_DNS
+#if WITH_OUTPUT_HTTP
 #include <arpa/inet.h>
+#include <net/if.h>
 #endif
 
 void config_print_version(void) {
@@ -44,6 +45,7 @@ void config_print_help(void) {
         #endif
         #if WITH_OUTPUT_HTTP
         "  --target-host <host>     Target host (default: 127.0.0.1)\n"
+        "                           IPv6: ::1 or [::1]; link-local: fe80::1%%eth0\n"
         "  --target-port <port>     Target port (default: 8428)\n"
         "  --target-path <path>     Target path (default: /api/v1/import/prometheus)\n"
         #endif
@@ -141,6 +143,32 @@ static int config_set_interval(config_t *config, const char *value) {
     return 0;
 }
 
+#if WITH_OUTPUT_HTTP
+static int parse_ipv6_scope(const char *zone, uint32_t *scope_id) {
+    if (*zone == '\0' || strpbrk(zone, "%[]/:") != NULL) {
+        return -1;
+    }
+
+    if (zone[strspn(zone, "0123456789")] == '\0') {
+        uint64_t index;
+        char name[IF_NAMESIZE];
+
+        if (parse_number(zone, UINT32_MAX, &index) != 0 || if_indextoname((unsigned int)index, name) == NULL) {
+            return -1;
+        }
+
+        *scope_id = (uint32_t)index;
+    } else {
+        *scope_id = if_nametoindex(zone);
+        if (*scope_id == 0) {
+            return -1;
+        }
+    }
+
+    return 0;
+}
+#endif
+
 static int config_set_target_host(config_t *config, const char *value) {
     if (value == NULL) {
         return -1;
@@ -153,16 +181,55 @@ static int config_set_target_host(config_t *config, const char *value) {
         }
     }
 
-    #if WITH_OUTPUT_HTTP && !WITH_DNS
-        // Require a numeric IPv4 address without DNS support
-        struct in_addr address;
-
-        if (inet_pton(AF_INET, value, &address) != 1) {
+    #if WITH_OUTPUT_HTTP
+        char host[sizeof(config->target_host)];
+        if (parse_string(value, host, sizeof(host)) != 0) {
             return -1;
         }
-    #endif
 
-    return parse_string(value, config->target_host, sizeof(config->target_host));
+        char *literal = host;
+        bool bracketed = host[0] == '[';
+        if (bracketed) {
+            size_t length = strlen(host);
+            if (host[length - 1] != ']') {
+                return -1;
+            }
+            host[length - 1] = '\0';
+            literal++;
+        }
+
+        target_address_t address = {0};
+        socklen_t address_length = 0;
+        if (strpbrk(literal, "[]/") != NULL) {
+            return -1;
+        }
+        if (bracketed || strchr(literal, ':') != NULL) {
+            char *zone = strchr(literal, '%');
+            if (zone != NULL) {
+                *zone++ = '\0';
+                if (parse_ipv6_scope(zone, &address.ipv6.sin6_scope_id) != 0) {
+                    return -1;
+                }
+            }
+            if (inet_pton(AF_INET6, literal, &address.ipv6.sin6_addr) != 1 ||
+                (IN6_IS_ADDR_LINKLOCAL(&address.ipv6.sin6_addr) && address.ipv6.sin6_scope_id == 0)) {
+                return -1;
+            }
+            address.ipv6.sin6_family = AF_INET6;
+            address_length = sizeof(address.ipv6);
+        } else if (inet_pton(AF_INET, literal, &address.ipv4.sin_addr) == 1) {
+            address.ipv4.sin_family = AF_INET;
+            address_length = sizeof(address.ipv4);
+        } else if (!WITH_DNS || strchr(literal, '%') != NULL) {
+            return -1;
+        }
+
+        config->target_address = address;
+        config->target_address_length = address_length;
+        return parse_string(literal, config->target_host, sizeof(config->target_host));
+    #else
+        return parse_string(value, config->target_host, sizeof(config->target_host));
+    #endif
 }
 
 static int config_set_target_port(config_t *config, const char *value) {
@@ -215,7 +282,9 @@ int config_init(config_t *config) {
     #elif WITH_OUTPUT_STDOUT
         strcpy(config->output, "stdout");
     #endif
-    strcpy(config->target_host, "127.0.0.1");
+    if (config_set_target_host(config, "127.0.0.1") != 0) {
+        return -1;
+    }
     strcpy(config->target_path, "/api/v1/import/prometheus");
 
     if (gethostname(config->hostname, sizeof(config->hostname)) != 0) {
