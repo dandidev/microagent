@@ -315,7 +315,7 @@ With DNS support enabled, hostnames can resolve to IPv4 and IPv6 addresses. Micr
 
 Numeric IPv4 and IPv6 destinations work with or without DNS support.
 
-MicroAgent reuses an active HTTP connection without another lookup. A new connection resolves the hostname again. Each address attempt uses the existing three-second socket timeout, so several stalled addresses can delay a transmission cycle.
+MicroAgent reuses an active HTTP connection without another lookup. A new connection resolves the hostname again. TCP connection establishment has a shared three-second budget that starts after DNS resolution. Each address gets an equal share of the time remaining among the addresses still to try. Immediate failures leave their unused time for later addresses. Synchronous DNS and the separate three-second socket send and receive timeouts are outside the TCP budget.
 
 For IPv6, use a bare literal or one pair of brackets, for example `--target-host ::1 --target-port 8428` or `--target-host '[::1]' --target-port 8428`. Set the port separately for both forms.
 

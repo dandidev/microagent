@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include "output_http.h"
 #include "log.h"
 #include "signals.h"
@@ -11,11 +13,19 @@
 #include <strings.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/time.h>
+#include <time.h>
 
 #if WITH_DNS
 #include <netdb.h>
 #endif
+
+#define NS_PER_SECOND INT64_C(1000000000)
+#define TCP_BUDGET_NS (3 * NS_PER_SECOND)
 
 static const struct timeval timeout = {
     .tv_sec = 3,
@@ -39,16 +49,83 @@ static void http_disconnect(void) {
     }
 }
 
-static int http_connect_address(int family, int type, int protocol, const struct sockaddr *address, socklen_t length) {
-    int fd = socket(family, type, protocol);
+static int64_t monotonic_ns(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return -1;
+    }
+
+    return (int64_t)now.tv_sec * NS_PER_SECOND + now.tv_nsec;
+}
+
+static int http_wait_connected(int fd, int64_t deadline) {
+    sigset_t mask;
+    sigset_t previous_mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+
+    // Atomically unblock shutdown signals when entering ppoll.
+    if (sigprocmask(SIG_BLOCK, &mask, &previous_mask) != 0) {
+        return -1;
+    }
+
+    int status = -1;
+    struct pollfd candidate = {.fd = fd, .events = POLLOUT};
+    while (signals_running()) {
+        int64_t now = monotonic_ns();
+        if (now < 0 || now >= deadline) {
+            break;
+        }
+
+        int64_t remaining = deadline - now;
+        struct timespec wait = {
+            .tv_sec = remaining / NS_PER_SECOND,
+            .tv_nsec = remaining % NS_PER_SECOND
+        };
+        int ready = ppoll(&candidate, 1, &wait, &previous_mask);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready > 0) {
+            int error;
+            socklen_t length = sizeof(error);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 &&
+                error == 0 && (candidate.revents & POLLOUT) != 0) {
+                status = 0;
+            }
+        }
+        break;
+    }
+
+    if (sigprocmask(SIG_SETMASK, &previous_mask, NULL) != 0 || !signals_running()) {
+        return -1;
+    }
+
+    return status;
+}
+
+static int http_connect_address(int family, int type, int protocol, const struct sockaddr *address,
+                                socklen_t length, int64_t deadline) {
+    int fd = socket(family, type | SOCK_NONBLOCK, protocol);
 
     if (fd < 0) {
         return -1;
     }
 
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0 ||
-        !signals_running() || connect(fd, address, length) != 0) {
+    int status = -1;
+    if (signals_running()) {
+        status = connect(fd, address, length);
+        if (status != 0 && errno == EINPROGRESS) {
+            status = http_wait_connected(fd, deadline);
+        }
+    }
+
+    int64_t now = monotonic_ns();
+    if (status != 0 || !signals_running() || now < 0 || now >= deadline ||
+        fcntl(fd, F_SETFL, 0) != 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
         close(fd);
         return -1;
     }
@@ -83,12 +160,29 @@ static int http_connect(void) {
             return -1;
         }
 
+        int64_t start = monotonic_ns();
         int status = -1;
-        for (const struct addrinfo *candidate = result; candidate != NULL && signals_running(); candidate = candidate->ai_next) {
-            status = http_connect_address(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol,
-                                          candidate->ai_addr, candidate->ai_addrlen);
-            if (status == 0) {
-                break;
+        if (start >= 0) {
+            int64_t deadline = start + TCP_BUDGET_NS;
+            int64_t candidates_left = 0;
+            for (const struct addrinfo *candidate = result; candidate != NULL; candidate = candidate->ai_next) {
+                candidates_left++;
+            }
+
+            for (const struct addrinfo *candidate = result; candidate != NULL && signals_running(); candidate = candidate->ai_next) {
+                int64_t now = monotonic_ns();
+                if (now < 0 || now >= deadline) {
+                    break;
+                }
+
+                // Divide the remaining time evenly and pass unused time to later addresses.
+                int64_t candidate_deadline = now + (deadline - now) / candidates_left;
+                status = http_connect_address(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol,
+                                              candidate->ai_addr, candidate->ai_addrlen, candidate_deadline);
+                if (status == 0) {
+                    break;
+                }
+                candidates_left--;
             }
         }
 
@@ -97,8 +191,13 @@ static int http_connect(void) {
     }
 #endif
 
+    int64_t start = monotonic_ns();
+    if (start < 0) {
+        return -1;
+    }
+
     int family = addr_length == sizeof(addr.ipv6) ? AF_INET6 : AF_INET;
-    return http_connect_address(family, SOCK_STREAM, 0, (const struct sockaddr *)&addr, addr_length);
+    return http_connect_address(family, SOCK_STREAM, 0, (const struct sockaddr *)&addr, addr_length, start + TCP_BUDGET_NS);
 }
 
 static int http_init(const config_t *config) {
