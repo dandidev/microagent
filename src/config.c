@@ -8,8 +8,8 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
-#if WITH_OUTPUT_HTTP_PUSH
 #include <arpa/inet.h>
+#if WITH_OUTPUT_HTTP_PUSH
 #include <net/if.h>
 #endif
 
@@ -34,20 +34,30 @@ void config_print_help(void) {
         "  --interval <ms>          Collection interval (default: 1000)\n"
         "\n"
         "Output:\n"
-        #if WITH_OUTPUT_HTTP_PUSH && WITH_OUTPUT_STDOUT
-        "  --output <name>          Output: http-push, stdout (default: http-push)\n"
-        #elif WITH_OUTPUT_HTTP_PUSH
-        "  --output <name>          Output: http-push\n"
-        #elif WITH_OUTPUT_STDOUT
-        "  --output <name>          Output: stdout\n"
-        #else
-        "  No outputs enabled\n"
-        #endif
+    );
+
+    const output_t *default_output = output_default();
+    if (default_output == NULL) {
+        puts("  No outputs enabled");
+    } else {
+        const output_t *const *enabled = output_enabled();
+        printf("  --output <name>          Output: %s", default_output->name);
+        for (size_t i = 1; enabled[i] != NULL; i++) {
+            printf(", %s", enabled[i]->name);
+        }
+        printf(" (default: %s)\n", default_output->name);
+    }
+
+    printf(
         #if WITH_OUTPUT_HTTP_PUSH
         "  --target-host <host>     Target host (default: 127.0.0.1)\n"
         "                           IPv6: ::1 or [::1]; link-local: fe80::1%%eth0\n"
         "  --target-port <port>     Target port (default: 8428)\n"
         "  --target-path <path>     Target path (default: /api/v1/import/prometheus)\n"
+        #endif
+        #if WITH_OUTPUT_HTTP_PULL
+        "  --listen-address <addr>  Numeric bind address or dual (default: 127.0.0.1)\n"
+        "  --listen-port <port>     HTTP Pull port (default: 9469)\n"
         #endif
         "\n"
         "General:\n"
@@ -65,6 +75,10 @@ void config_print_help(void) {
         "  MICROAGENT_TARGET_HOST   --target-host\n"
         "  MICROAGENT_TARGET_PORT   --target-port\n"
         "  MICROAGENT_TARGET_PATH   --target-path\n"
+        #if WITH_OUTPUT_HTTP_PULL
+        "  MICROAGENT_LISTEN_ADDRESS --listen-address\n"
+        "  MICROAGENT_LISTEN_PORT   --listen-port\n"
+        #endif
         "\n"
         "PID and process name cannot be set together in the same configuration layer.\n"
         "Without process selection, MicroAgent monitors itself.\n"
@@ -258,12 +272,45 @@ static int config_set_target_path(config_t *config, const char *value) {
     return parse_string(value, config->target_path, sizeof(config->target_path));
 }
 
-static int config_set_output(config_t *config, const char *value) {
-    if (output_find(value) == NULL) {
+#if WITH_OUTPUT_HTTP_PULL
+static int config_set_listen_address(config_t *config, const char *value) {
+    http_pull_address_t address = {0};
+    socklen_t length = 0;
+
+    if (inet_pton(AF_INET, value, &address.ipv4.sin_addr) == 1) {
+        address.ipv4.sin_family = AF_INET;
+        length = sizeof(address.ipv4);
+    } else if (inet_pton(AF_INET6, value, &address.ipv6.sin6_addr) == 1) {
+        address.ipv6.sin6_family = AF_INET6;
+        length = sizeof(address.ipv6);
+    } else if (strcmp(value, "dual") != 0) {
         return -1;
     }
 
-    return parse_string(value, config->output, sizeof(config->output));
+    config->listen_address = address;
+    config->listen_address_length = length;
+    return 0;
+}
+
+static int config_set_listen_port(config_t *config, const char *value) {
+    uint64_t number;
+    if (parse_number(value, UINT16_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->listen_port = (uint16_t)number;
+    return 0;
+}
+#endif
+
+static int config_set_output(config_t *config, const char *value) {
+    const output_t *selected = output_find(value);
+    if (selected == NULL) {
+        return -1;
+    }
+
+    config->output = selected;
+    return 0;
 }
 
 int config_init(config_t *config) {
@@ -277,10 +324,12 @@ int config_init(config_t *config) {
     config->interval_ms = 1000;
     config->target_port = 8428;
 
-    #if WITH_OUTPUT_HTTP_PUSH
-        strcpy(config->output, "http-push");
-    #elif WITH_OUTPUT_STDOUT
-        strcpy(config->output, "stdout");
+    config->output = output_default();
+    #if WITH_OUTPUT_HTTP_PULL
+        config->listen_port = 9469;
+        if (config_set_listen_address(config, "127.0.0.1") != 0) {
+            return -1;
+        }
     #endif
     if (config_set_target_host(config, "127.0.0.1") != 0) {
         return -1;
@@ -366,6 +415,18 @@ int config_load_env(config_t *config) {
         return -1;
     }
 
+#if WITH_OUTPUT_HTTP_PULL
+    value = getenv("MICROAGENT_LISTEN_ADDRESS");
+    if (value != NULL && config_set_listen_address(config, value) != 0) {
+        return -1;
+    }
+
+    value = getenv("MICROAGENT_LISTEN_PORT");
+    if (value != NULL && config_set_listen_port(config, value) != 0) {
+        return -1;
+    }
+#endif
+
     return 0;
 }
 
@@ -435,6 +496,17 @@ int config_parse(config_t *config, int argc, char **argv) {
                 return -1;
             }
 
+        #if WITH_OUTPUT_HTTP_PULL
+        } else if (strcmp(argument, "--listen-address") == 0) {
+            if (config_set_listen_address(config, value) != 0) {
+                return -1;
+            }
+
+        } else if (strcmp(argument, "--listen-port") == 0) {
+            if (config_set_listen_port(config, value) != 0) {
+                return -1;
+            }
+        #endif
         } else if (strcmp(argument, "--output") == 0) {
             if (config_set_output(config, value) != 0) {
                 return -1;

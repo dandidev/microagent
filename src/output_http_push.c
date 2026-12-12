@@ -456,7 +456,10 @@ static int http_push_send(const char *data, size_t length) {
 
 const output_t output_http_push = {
     .name = "http-push",
-    .init = http_push_init,
-    .send = http_push_send,
-    .cleanup = http_push_disconnect
+    .trigger = OUTPUT_PERIODIC,
+    .driver.periodic = {
+        .init = http_push_init,
+        .send = http_push_send,
+        .cleanup = http_push_disconnect
+    }
 };

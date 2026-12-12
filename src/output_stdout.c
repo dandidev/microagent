@@ -121,7 +121,10 @@ static void stdout_close(void) {
 
 const output_t output_stdout = {
     .name = "stdout",
-    .init = stdout_init,
-    .send = stdout_write,
-    .cleanup = stdout_close
+    .trigger = OUTPUT_PERIODIC,
+    .driver.periodic = {
+        .init = stdout_init,
+        .send = stdout_write,
+        .cleanup = stdout_close
+    }
 };

@@ -128,10 +128,12 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
 | `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
-| `--output` | `MICROAGENT_OUTPUT` | `http-push` or `stdout` (see below) | Output selection (`http-push` or `stdout`) |
+| `--output` | `MICROAGENT_OUTPUT` | First enabled output (see below) | Output selection (`http-push`, `stdout`, or `http-pull`) |
 | `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 or IPv6 address, or a hostname (requires DNS support) |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 | `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
+| `--listen-address` | `MICROAGENT_LISTEN_ADDRESS` | `127.0.0.1` | HTTP Pull bind address or `dual` |
+| `--listen-port` | `MICROAGENT_LISTEN_PORT` | `9469` | HTTP Pull listen port |
 
 PID and process name are mutually exclusive within the same configuration level.
 
@@ -150,14 +152,15 @@ Both options must be used on their own and exit without starting monitoring. Hel
 
 ### Output Selection
 
-MicroAgent supports one active output at a time. Both outputs use the same Prometheus text format.
+MicroAgent supports one active output at a time. All outputs use the same Prometheus text format.
 
 | Output | Description |
 | --- | --- |
 | `http-push` | Sends metrics to an HTTP endpoint using POST requests. |
 | `stdout` | Writes metrics directly to standard output without requiring a network connection or metrics backend. |
+| `http-pull` | Collects a fresh sample for each bodyless GET request to `/metrics`. Requires a build with HTTP Pull enabled. |
 
-HTTP Push is the default output when enabled. If HTTP Push is disabled and STDOUT is enabled, STDOUT becomes the default. Selecting an output that is not included in the build is rejected.
+The first enabled output in this order is the default: HTTP Push, STDOUT, HTTP Pull. Selecting an output that is not included in the build is rejected.
 
 The target host, port and path options are used only by the HTTP Push output. Configuration values are still validated according to the configuration rules above.
 
@@ -177,6 +180,31 @@ STDOUT keeps metric data separate from operational logs, which are written to `s
 The old output value is rejected in 0.2.0. HTTP Push remains the default when included in the build. The target host, port, and path options and environment variables retain their existing names.
 
 STDOUT writes use non-blocking I/O with `poll()` when the output is temporarily not writable. A slow reader can delay metric collection. SIGINT and SIGTERM allow shutdown while waiting for a full pipe, but a partially written sample may remain in the output stream.
+
+### HTTP Pull
+
+Install your distribution's GNU libmicrohttpd 1.x development package and `pkg-config`. Build and run with:
+
+```bash
+make WITH_OUTPUT_HTTP_PULL=1
+./microagent --output http-pull
+curl http://127.0.0.1:9469/metrics
+```
+
+Set `--listen-address ::` for an IPv6-only wildcard listener, or use a numeric address for a specific interface. Use a bare IPv6 address in configuration and brackets in URLs. An explicit `dual` bind listens on all IPv4 and IPv6 interfaces on a single socket.
+
+```bash
+./microagent --output http-pull --listen-address ::1 --listen-port 9469
+MICROAGENT_OUTPUT=http-pull MICROAGENT_LISTEN_ADDRESS=dual MICROAGENT_LISTEN_PORT=9469 ./microagent
+```
+
+Pull collects on demand, so `--interval` applies only to periodic outputs. The listener returns Prometheus text with `Content-Type: text/plain; version=0.0.4; charset=utf-8`. A scrape returns HTTP 503 when metrics are unavailable. A missing named process is rediscovered on later scrapes. When a scrape detects that a fixed PID has terminated, MicroAgent returns 503 and exits after that response. An idle listener does not poll process state.
+
+The initial limits are eight connections, a 32 KiB libmicrohttpd memory pool per connection, and five seconds of connection inactivity. These limits are internal. Inactivity timeouts can be extended by a client that keeps sending or reading data. They do not impose an absolute connection lifetime or a scrape rate limit. At capacity, new connections can fail before receiving an HTTP status. SIGINT and SIGTERM stop the listener and release connections and queued responses.
+
+The encoder reuses its existing scratch buffer, capped at 128 KiB. libmicrohttpd copies only the encoded bytes for each active response. Eight maximum-sized responses could retain up to 1 MiB of payload copies in addition to the per-connection pools, scratch buffer, library and allocator overhead, and kernel socket buffers. Actual memory depends on payload sizes and active connections.
+
+Pull serves plaintext without authentication. The default loopback bind limits access to the agent's network namespace. An explicit non-loopback or wildcard bind exposes process metrics to clients that can reach it. Use network access controls for remote scrapes.
 
 ### Process Selection
 
@@ -253,12 +281,13 @@ See the collector documentation below for available build options.
 
 ### Outputs
 
-Both outputs are enabled by default and can be disabled independently at compile time.
+HTTP Push and STDOUT are enabled by default. All outputs can be selected independently at compile time.
 
 | Build option | Default | Description |
 | --- | --- | --- |
 | `WITH_OUTPUT_HTTP_PUSH` | `1` | Enable HTTP Push output |
 | `WITH_OUTPUT_STDOUT` | `1` | Enable STDOUT output |
+| `WITH_OUTPUT_HTTP_PULL` | `0` | Enable HTTP Pull output with GNU libmicrohttpd 1.x |
 
 **Examples:**
 
@@ -269,9 +298,13 @@ make
 make WITH_OUTPUT_STDOUT=0
 # Build with STDOUT output only
 make WITH_OUTPUT_HTTP_PUSH=0
+# Build with HTTP Pull only
+make WITH_OUTPUT_HTTP_PUSH=0 WITH_OUTPUT_STDOUT=0 WITH_OUTPUT_HTTP_PULL=1
 ```
 
 Disabled outputs are excluded from the binary. Monitoring requires at least one enabled output.
+
+Only Pull-enabled builds query `pkg-config` and dynamically link libmicrohttpd. A distribution library built with TLS support can load and initialize GnuTLS and its dependencies even when MicroAgent runs HTTP Push or STDOUT. MicroAgent uses libmicrohttpd for plaintext HTTP only. Keep Pull disabled for the existing dependency-free static musl builds and scratch release image.
 
 ### Logging
 

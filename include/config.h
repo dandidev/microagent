@@ -3,14 +3,23 @@
 
 #include <stdint.h>
 #include <sys/types.h>
-#if WITH_OUTPUT_HTTP_PUSH
 #include <netinet/in.h>
 
+#if WITH_OUTPUT_HTTP_PUSH
 typedef union {
     struct sockaddr_in ipv4;
     struct sockaddr_in6 ipv6;
 } http_push_address_t;
 #endif
+
+#if WITH_OUTPUT_HTTP_PULL
+typedef union {
+    struct sockaddr_in ipv4;
+    struct sockaddr_in6 ipv6;
+} http_pull_address_t;
+#endif
+
+struct output;
 
 typedef struct {
     // Process selection
@@ -35,7 +44,12 @@ typedef struct {
 #endif
 
     // Output
-    char output[10];
+    const struct output *output;
+#if WITH_OUTPUT_HTTP_PULL
+    http_pull_address_t listen_address;
+    socklen_t listen_address_length;
+    uint16_t listen_port;
+#endif
 } config_t;
 
 int config_init(config_t *config);

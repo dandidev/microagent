@@ -17,13 +17,6 @@ typedef enum {
     TRANSMISSION_FAILED
 } transmission_state_t;
 
-enum {
-    COLLECTION_ENCODING_FAILED = -1,
-    COLLECTION_PROCESS_UNAVAILABLE = -2,
-    COLLECTION_PROCESS_TERMINATED = -3,
-    COLLECTION_FAILED = -4
-};
-
 // Positive results are encoded byte counts. Zero indicates an empty encoding.
 static int collect_and_encode(process_t *process, metric_source_t *source, const metric_group_t *groups[],
                               char *buffer, size_t capacity) {
@@ -83,6 +76,99 @@ static int collect_and_encode(process_t *process, metric_source_t *source, const
     return length;
 }
 
+typedef struct {
+    process_t *process;
+    metric_source_t *source;
+    const metric_group_t **groups;
+} collection_state_t;
+
+static int collect_sample(void *context, char *buffer, size_t capacity) {
+    collection_state_t *state = context;
+    return collect_and_encode(state->process, state->source, state->groups, buffer, capacity);
+}
+
+static void log_metric_source(const process_t *process, const metric_source_t *source) {
+    (void)process;
+    (void)source;
+    log_info("Hostname: %s", source->hostname);
+    log_info("Process: %s", source->process);
+
+    if (source->service[0] != '\0') {
+        log_info("Service: %s", source->service);
+    }
+
+    if (source->instance[0] != '\0') {
+        log_info("Instance: %s", source->instance);
+    }
+
+    if (process->by_name) {
+        log_info("Monitoring mode: process name");
+    } else {
+        log_info("Monitoring mode: PID");
+        log_info("PID: %ld", (long)process->pid);
+    }
+}
+
+static int run_periodic(const config_t *config, const periodic_output_t *output,
+                        collection_state_t *state, char *buffer, size_t capacity) {
+    if (output->init(config) != 0) {
+        log_error("Failed to initialize output");
+        return 1;
+    }
+
+    log_metric_source(state->process, state->source);
+
+    scheduler_t scheduler;
+    transmission_state_t transmission = TRANSMISSION_PENDING;
+    // Initialize scheduler
+    if (scheduler_init(&scheduler, config->interval_ms) != 0) {
+        log_error("Failed to initialize scheduler");
+        output->cleanup();
+        return 1;
+    }
+
+    while (signals_running()) {
+        int length = collect_sample(state, buffer, capacity);
+
+        if (length == COLLECTION_PROCESS_TERMINATED) {
+            break;
+        }
+
+        if (length > 0) {
+            if (output->send(buffer, (size_t)length) == 0) {
+                if (transmission != TRANSMISSION_ACTIVE) {
+                    log_info("Metrics transmission active");
+                    transmission = TRANSMISSION_ACTIVE;
+                }
+
+                log_debug("Metrics sent successfully");
+            } else if (signals_running()) {
+                if (transmission != TRANSMISSION_FAILED) {
+                    log_warn("Metrics transmission failed");
+                    transmission = TRANSMISSION_FAILED;
+                }
+            }
+        }
+
+        // Skip waiting if shutdown was requested
+        if (!signals_running()) {
+            break;
+        }
+
+        if (scheduler_wait_next(&scheduler) != 0) {
+            log_error("Scheduler wait failed");
+            output->cleanup();
+            return 1;
+        }
+    }
+
+    output->cleanup();
+
+    log_info("MicroAgent stopped");
+
+    return 0;
+}
+
 int main(int argc, char **argv) {
 
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
@@ -97,8 +183,6 @@ int main(int argc, char **argv) {
 
     config_t config;
     process_t process;
-    scheduler_t scheduler;
-    transmission_state_t transmission = TRANSMISSION_PENDING;
     const metric_group_t *groups[collector_count + 1];
     metric_source_t source = {0};
 
@@ -164,79 +248,24 @@ int main(int argc, char **argv) {
 
     log_debug("Encoder buffer capacity: %zu bytes", capacity);
 
-    if (output_select(config.output) != 0) {
-        log_error("Unknown output: %s", config.output);
+    const output_t *selected = config.output;
+    if (selected == NULL) {
+        log_error("Unknown output: ");
         return 1;
     }
 
-    if (output->init(&config) != 0) {
-        log_error("Failed to initialize output");
-        return 1;
+    collection_state_t state = {&process, &source, groups};
+    switch (selected->trigger) {
+    case OUTPUT_PERIODIC:
+        return run_periodic(&config, &selected->driver.periodic, &state, buffer, capacity);
+    case OUTPUT_REQUEST_DRIVEN: {
+        log_metric_source(&process, &source);
+        int status = selected->driver.serve(&config, buffer, capacity, collect_sample, &state);
+        log_info("MicroAgent stopped");
+        return status != 0;
+    }
     }
 
-    log_info("Hostname: %s", source.hostname);
-    log_info("Process: %s", source.process);
-
-    if (source.service[0] != '\0') {
-        log_info("Service: %s", source.service);
-    }
-
-    if (source.instance[0] != '\0') {
-        log_info("Instance: %s", source.instance);
-    }
-
-    if (process.by_name) {
-        log_info("Monitoring mode: process name");
-    } else {
-        log_info("Monitoring mode: PID");
-        log_info("PID: %ld", (long)process.pid);
-    }
-
-    // Initialize scheduler
-    if (scheduler_init(&scheduler, config.interval_ms) != 0) {
-        log_error("Failed to initialize scheduler");
-        output->cleanup();
-        return 1;
-    }
-
-    while (signals_running()) {
-        int length = collect_and_encode(&process, &source, groups, buffer, sizeof(buffer));
-
-        if (length == COLLECTION_PROCESS_TERMINATED) {
-            break;
-        }
-
-        if (length > 0) {
-            if (output->send(buffer, (size_t)length) == 0) {
-                if (transmission != TRANSMISSION_ACTIVE) {
-                    log_info("Metrics transmission active");
-                    transmission = TRANSMISSION_ACTIVE;
-                }
-
-                log_debug("Metrics sent successfully");
-            } else if (signals_running()) {
-                if (transmission != TRANSMISSION_FAILED) {
-                    log_warn("Metrics transmission failed");
-                    transmission = TRANSMISSION_FAILED;
-                }
-            }
-        }
-
-        // Skip waiting if shutdown was requested
-        if (!signals_running()) {
-            break;
-        }
-
-        if (scheduler_wait_next(&scheduler) != 0) {
-            log_error("Scheduler wait failed");
-            output->cleanup();
-            return 1;
-        }
-    }
-
-    output->cleanup();
-
-    log_info("MicroAgent stopped");
-
-    return 0;
+    log_error("Invalid output trigger");
+    return 1;
 }
