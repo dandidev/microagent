@@ -160,9 +160,34 @@ int procfs_read_stat(pid_t pid, procfs_stat_t *stat) {
 
     ptr += 2;
 
-    stat->state = *ptr;
+    *stat = (procfs_stat_t){.state = *ptr};
+#if WITH_STAT
+    stat->metrics_valid = true;
+#endif
 
     for (size_t position = 3; position < 22; position++) {
+#if WITH_STAT
+        uint64_t *value = NULL;
+
+        switch (position) {
+            case 10:
+                value = &stat->minor_faults;
+                break;
+            case 12:
+                value = &stat->major_faults;
+                break;
+            case 14:
+                value = &stat->user_ticks;
+                break;
+            case 15:
+                value = &stat->system_ticks;
+                break;
+        }
+
+        if (value != NULL && procfs_parse_u64(ptr, PROCFS_FORMAT_FIELD, value) != 0) {
+            stat->metrics_valid = false;
+        }
+#endif
         while (*ptr != '\0' && *ptr != ' ') {
             ptr++;
         }

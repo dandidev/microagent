@@ -20,33 +20,23 @@ typedef enum {
 // Positive results are encoded byte counts. Zero indicates an empty encoding.
 static int collect_and_encode(process_t *process, metric_source_t *source, const metric_group_t *groups[],
                               char *buffer, size_t capacity) {
-    if (!process_is_alive(process)) {
-        if (process->pid > 0) {
-            log_warn("Process lost: PID %ld", (long)process->pid);
-        }
-
-        if (!process->by_name) {
-            log_info("Process terminated");
-            return COLLECTION_PROCESS_TERMINATED;
-        }
-
-        process->pid = 0;
+    process_sample_t sample;
+    process_sample_result_t result = process_sample_begin(process, &sample);
+    if (result == PROCESS_SAMPLE_TERMINATED) {
+        return COLLECTION_PROCESS_TERMINATED;
+    }
+    if (result == PROCESS_SAMPLE_UNAVAILABLE) {
         source->pid = 0;
-
-        if (process_discover(process) != 0) {
-            return COLLECTION_PROCESS_UNAVAILABLE;
-        }
-
-        source->pid = process->pid;
-        log_info("Process discovered: %s (PID: %ld)", process->name, (long)process->pid);
+        return COLLECTION_PROCESS_UNAVAILABLE;
     }
 
+    source->pid = sample.pid;
     size_t group_count = 0;
 
     for (size_t i = 0; i < collector_count; i++) {
         const collector_t *collector = collectors[i];
 
-        if (collector->collect(process->pid, collector->group) != 0) {
+        if (collector->collect(&sample, collector->group) != 0) {
             log_warn("%s collection failed", collector->name);
         } else if (metrics_normalize(collector->group) != 0) {
             log_error("%s normalization failed", collector->name);
@@ -59,7 +49,7 @@ static int collect_and_encode(process_t *process, metric_source_t *source, const
         return COLLECTION_FAILED;
     }
 
-    if (!process_is_alive(process)) {
+    if (!process_sample_verify(&sample)) {
         return COLLECTION_PROCESS_UNAVAILABLE;
     }
 

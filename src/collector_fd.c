@@ -26,7 +26,8 @@ static metric_group_t fd_group = {
     .count = FD_METRIC_COUNT
 };
 
-static int fd_collect(pid_t pid, metric_group_t *group) {
+static int fd_collect(const process_sample_t *sample, metric_group_t *group) {
+    pid_t pid = sample->pid;
     if (group == NULL) {
         return -1;
     }
