@@ -18,17 +18,17 @@ jobs:
       matrix:
         include:
           - name: default
-            http: 1
+            http_push: 1
             stdout: 1
             dns: 1
 
-          - name: http-only
-            http: 1
+          - name: http-push-only
+            http_push: 1
             stdout: 0
             dns: 1
 
           - name: stdout-only
-            http: 0
+            http_push: 0
             stdout: 1
             dns: 0
 
@@ -42,7 +42,7 @@ jobs:
         run: |
           make \
             CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2" \
-            WITH_OUTPUT_HTTP=${{ matrix.http }} \
+            WITH_OUTPUT_HTTP_PUSH=${{ matrix.http_push }} \
             WITH_OUTPUT_STDOUT=${{ matrix.stdout }} \
             WITH_DNS=${{ matrix.dns }}
 

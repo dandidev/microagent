@@ -38,7 +38,7 @@ OK = b"HTTP/1.1 204 No Content\r\n\r\n"
 
 FAMILIES = (b"microagent_vm_rss_bytes{", b"microagent_minor_page_faults_total{",
             b"microagent_io_rchar_bytes_total{", b"microagent_fd_open{")
-MODES = tuple(itertools.product(("stdout", "http"), ("self", "external")))
+MODES = tuple(itertools.product(("stdout", "http-push"), ("self", "external")))
 WINDOW_CYCLES = {100: 20, 1000: 5, 10000: 3}
 ENV = {key: value for key, value in os.environ.items() if not key.startswith("MICROAGENT_")}
 ENV["LC_ALL"] = "C"
@@ -120,7 +120,7 @@ def session(binary, output, target, interval, cpu=None, trace=None):
         cmd = [str(binary), "--output", output, "--interval", str(interval)]
         if target is not None:
             cmd += ["--pid", str(target)]
-        if output == "http":
+        if output == "http-push":
             listener = stack.enter_context(socket.socket())
             listener.bind(("127.0.0.1", 0))
             listener.listen()
@@ -139,7 +139,7 @@ def session(binary, output, target, interval, cpu=None, trace=None):
         try:
             if trace is not None:
                 pid = tracee(proc, binary)
-            if output == "http":
+            if output == "http-push":
                 peer = stack.enter_context(listener.accept()[0])
                 peer.settimeout(timeout)
                 stream = stack.enter_context(peer.makefile("rb"))

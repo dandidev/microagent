@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
-#if WITH_OUTPUT_HTTP
+#if WITH_OUTPUT_HTTP_PUSH
 #include <arpa/inet.h>
 #include <net/if.h>
 #endif
@@ -34,16 +34,16 @@ void config_print_help(void) {
         "  --interval <ms>          Collection interval (default: 1000)\n"
         "\n"
         "Output:\n"
-        #if WITH_OUTPUT_HTTP && WITH_OUTPUT_STDOUT
-        "  --output <name>          Output: http, stdout (default: http)\n"
-        #elif WITH_OUTPUT_HTTP
-        "  --output <name>          Output: http\n"
+        #if WITH_OUTPUT_HTTP_PUSH && WITH_OUTPUT_STDOUT
+        "  --output <name>          Output: http-push, stdout (default: http-push)\n"
+        #elif WITH_OUTPUT_HTTP_PUSH
+        "  --output <name>          Output: http-push\n"
         #elif WITH_OUTPUT_STDOUT
         "  --output <name>          Output: stdout\n"
         #else
         "  No outputs enabled\n"
         #endif
-        #if WITH_OUTPUT_HTTP
+        #if WITH_OUTPUT_HTTP_PUSH
         "  --target-host <host>     Target host (default: 127.0.0.1)\n"
         "                           IPv6: ::1 or [::1]; link-local: fe80::1%%eth0\n"
         "  --target-port <port>     Target port (default: 8428)\n"
@@ -143,7 +143,7 @@ static int config_set_interval(config_t *config, const char *value) {
     return 0;
 }
 
-#if WITH_OUTPUT_HTTP
+#if WITH_OUTPUT_HTTP_PUSH
 static int parse_ipv6_scope(const char *zone, uint32_t *scope_id) {
     if (*zone == '\0' || strpbrk(zone, "%[]/:") != NULL) {
         return -1;
@@ -181,7 +181,7 @@ static int config_set_target_host(config_t *config, const char *value) {
         }
     }
 
-    #if WITH_OUTPUT_HTTP
+    #if WITH_OUTPUT_HTTP_PUSH
         char host[sizeof(config->target_host)];
         if (parse_string(value, host, sizeof(host)) != 0) {
             return -1;
@@ -198,7 +198,7 @@ static int config_set_target_host(config_t *config, const char *value) {
             literal++;
         }
 
-        target_address_t address = {0};
+        http_push_address_t address = {0};
         socklen_t address_length = 0;
         if (strpbrk(literal, "[]/") != NULL) {
             return -1;
@@ -277,8 +277,8 @@ int config_init(config_t *config) {
     config->interval_ms = 1000;
     config->target_port = 8428;
 
-    #if WITH_OUTPUT_HTTP
-        strcpy(config->output, "http");
+    #if WITH_OUTPUT_HTTP_PUSH
+        strcpy(config->output, "http-push");
     #elif WITH_OUTPUT_STDOUT
         strcpy(config->output, "stdout");
     #endif

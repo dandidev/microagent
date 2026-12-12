@@ -1,13 +1,13 @@
 # MicroAgent
 
-MicroAgent is a lightweight Linux process monitoring agent written in C, designed for ARM and x86_64 platforms, including embedded systems and resource-constrained environments such as Raspberry Pi. It collects process metrics directly from `/proc` and provides a modular architecture with pluggable encoders and outputs, currently supporting Prometheus text format over HTTP and STDOUT.
+MicroAgent is a lightweight Linux process monitoring agent written in C, designed for ARM and x86_64 platforms, including embedded systems and resource-constrained environments such as Raspberry Pi. It collects process metrics directly from `/proc` and provides a modular architecture with pluggable encoders and outputs, currently supporting Prometheus text format via HTTP Push and STDOUT.
 
 ## Quick Start
 
 ### Requirements
 
 - Linux (AMD64, ARM64 or ARMv7)
-- A running VictoriaMetrics instance or compatible HTTP endpoint when using HTTP output (not required for STDOUT)
+- A running VictoriaMetrics instance or compatible HTTP endpoint when using HTTP Push output (not required for STDOUT)
 
 ### Download
 
@@ -39,12 +39,11 @@ To build MicroAgent yourself, you need:
 - GNU Make
 - Git (when cloning the repository)
 
-Clone the repository and build the 0.1.0 release:
+Clone the repository and build the current development source:
 
 ```bash
-git clone https://github.com/dandidev/microagent.git
+git clone --branch develop https://github.com/dandidev/microagent.git
 cd microagent
-git checkout v0.1.0
 make
 ```
 
@@ -54,10 +53,10 @@ Verify the build:
 ./microagent --version
 ```
 
-The default build includes all collectors, both outputs and DNS support, with INFO logging enabled. To create a customized build, pass the desired build options to Make. For example, to build without HTTP or DNS support:
+The default build includes all collectors, both outputs and DNS support, with INFO logging enabled. To create a customized build, pass the desired build options to Make. For example, to build without HTTP Push or DNS support:
 
 ```bash
-make WITH_OUTPUT_HTTP=0 WITH_DNS=0
+make WITH_OUTPUT_HTTP_PUSH=0 WITH_DNS=0
 ```
 
 See [Build Configuration](#build-configuration) for all available options. To build a Docker image from source, see [Docker Support](#docker-support).
@@ -73,7 +72,7 @@ Monitor MicroAgent itself using the default configuration:
 Monitor a specific process with a custom configuration:
 
 ```bash
-./microagent --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
+./microagent --output http-push --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
 ```
 
 Write metrics directly to standard output without a metrics backend:
@@ -129,7 +128,7 @@ Invalid configuration values cause MicroAgent to exit at startup, even if a high
 | `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
 | `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
 | `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
-| `--output` | `MICROAGENT_OUTPUT` | `http` or `stdout` (see below) | Output selection (`http` or `stdout`) |
+| `--output` | `MICROAGENT_OUTPUT` | `http-push` or `stdout` (see below) | Output selection (`http-push` or `stdout`) |
 | `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 or IPv6 address, or a hostname (requires DNS support) |
 | `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
 | `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
@@ -155,12 +154,12 @@ MicroAgent supports one active output at a time. Both outputs use the same Prome
 
 | Output | Description |
 | --- | --- |
-| `http` | Sends metrics to an HTTP endpoint using POST requests. |
+| `http-push` | Sends metrics to an HTTP endpoint using POST requests. |
 | `stdout` | Writes metrics directly to standard output without requiring a network connection or metrics backend. |
 
-HTTP is the default output when enabled. If HTTP is disabled and STDOUT is enabled, STDOUT becomes the default. Selecting an output that is not included in the build is rejected.
+HTTP Push is the default output when enabled. If HTTP Push is disabled and STDOUT is enabled, STDOUT becomes the default. Selecting an output that is not included in the build is rejected.
 
-The target host, port and path options are used only by the HTTP output. Configuration values are still validated according to the configuration rules above.
+The target host, port and path options are used only by the HTTP Push output. Configuration values are still validated according to the configuration rules above.
 
 STDOUT keeps metric data separate from operational logs, which are written to `stderr`.
 
@@ -168,6 +167,14 @@ STDOUT keeps metric data separate from operational logs, which are written to `s
 ./microagent --output stdout
 ./microagent --output stdout > metrics.txt
 ```
+
+#### Migrating from 0.1.0 to 0.2.0
+
+- Change `--output http` to `--output http-push`.
+- Change `MICROAGENT_OUTPUT=http` to `MICROAGENT_OUTPUT=http-push`.
+- Replace `WITH_OUTPUT_HTTP` with `WITH_OUTPUT_HTTP_PUSH` in Make invocations, Docker build arguments, and build automation.
+
+The old output value is rejected in 0.2.0. HTTP Push remains the default when included in the build. The target host, port, and path options and environment variables retain their existing names.
 
 STDOUT writes use non-blocking I/O with `poll()` when the output is temporarily not writable. A slow reader can delay metric collection. SIGINT and SIGTERM allow shutdown while waiting for a full pipe, but a partially written sample may remain in the output stream.
 
@@ -250,7 +257,7 @@ Both outputs are enabled by default and can be disabled independently at compile
 
 | Build option | Default | Description |
 | --- | --- | --- |
-| `WITH_OUTPUT_HTTP` | `1` | Enable HTTP output |
+| `WITH_OUTPUT_HTTP_PUSH` | `1` | Enable HTTP Push output |
 | `WITH_OUTPUT_STDOUT` | `1` | Enable STDOUT output |
 
 **Examples:**
@@ -258,10 +265,10 @@ Both outputs are enabled by default and can be disabled independently at compile
 ```bash
 # Build with both outputs
 make
-# Build with HTTP output only
+# Build with HTTP Push output only
 make WITH_OUTPUT_STDOUT=0
 # Build with STDOUT output only
-make WITH_OUTPUT_HTTP=0
+make WITH_OUTPUT_HTTP_PUSH=0
 ```
 
 Disabled outputs are excluded from the binary. Monitoring requires at least one enabled output.
@@ -300,7 +307,7 @@ DEBUG logging includes HTTP requests, metric payloads and HTTP response headers.
 
 ### DNS Support
 
-DNS resolution for HTTP output is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
+DNS resolution for HTTP Push output is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
 
 **Examples:**
 
@@ -349,18 +356,18 @@ Build an image with STDOUT output only:
 
 ```bash
 docker build \
-    --build-arg WITH_OUTPUT_HTTP=0 \
+    --build-arg WITH_OUTPUT_HTTP_PUSH=0 \
     --build-arg WITH_OUTPUT_STDOUT=1 \
     -t dandidev/microagent:stdout .
 ```
 
-Build an image with HTTP output only:
+Build an image with HTTP Push output only:
 
 ```bash
 docker build \
-    --build-arg WITH_OUTPUT_HTTP=1 \
+    --build-arg WITH_OUTPUT_HTTP_PUSH=1 \
     --build-arg WITH_OUTPUT_STDOUT=0 \
-    -t dandidev/microagent:http .
+    -t dandidev/microagent:http-push .
 ```
 
 ### Run
@@ -369,7 +376,7 @@ docker build \
 docker run --rm --network host ghcr.io/dandidev/microagent:0.1.0
 ```
 
-Numeric IPv4 and IPv6 HTTP targets work in both DNS build configurations. Hostname targets require DNS support and can resolve to IPv4 and IPv6.
+Numeric IPv4 and IPv6 HTTP Push targets in 0.2.0 work in both DNS build configurations. Hostname targets require DNS support and can resolve to IPv4 and IPv6.
 
 Run the default image with STDOUT output and no network access:
 
@@ -426,7 +433,7 @@ MicroAgent can be restarted independently without interrupting the monitored app
 
 ### Connection Recovery
 
-When using HTTP output, MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
+When using HTTP Push output, MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
 
 ## Collector Documentation
 

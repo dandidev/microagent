@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-#if WITH_OUTPUT_HTTP
-#include "output_http.h"
+#if WITH_OUTPUT_HTTP_PUSH
+#include "output_http_push.h"
 #endif
 
 #if WITH_OUTPUT_STDOUT
@@ -11,8 +11,8 @@
 #endif
 
 static const output_t *const outputs[] = {
-#if WITH_OUTPUT_HTTP
-    &output_http,
+#if WITH_OUTPUT_HTTP_PUSH
+    &output_http_push,
 #endif
 #if WITH_OUTPUT_STDOUT
     &output_stdout,

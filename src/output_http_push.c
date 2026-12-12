@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 
-#include "output_http.h"
+#include "output_http_push.h"
 #include "log.h"
 #include "signals.h"
 
@@ -32,7 +32,7 @@ static const struct timeval timeout = {
     .tv_usec = 0
 };
 
-static target_address_t addr;
+static http_push_address_t addr;
 static socklen_t addr_length;
 static char request_header[640];
 static int sockfd = -1;
@@ -42,7 +42,7 @@ static char target_host[256];
 static char target_service[6];
 #endif
 
-static void http_disconnect(void) {
+static void http_push_disconnect(void) {
     if (sockfd >= 0) {
         close(sockfd);
         sockfd = -1;
@@ -58,7 +58,7 @@ static int64_t monotonic_ns(void) {
     return (int64_t)now.tv_sec * NS_PER_SECOND + now.tv_nsec;
 }
 
-static int http_wait_connected(int fd, int64_t deadline) {
+static int http_push_wait_connected(int fd, int64_t deadline) {
     sigset_t mask;
     sigset_t previous_mask;
     sigemptyset(&mask);
@@ -105,7 +105,7 @@ static int http_wait_connected(int fd, int64_t deadline) {
     return status;
 }
 
-static int http_connect_address(int family, int type, int protocol, const struct sockaddr *address,
+static int http_push_connect_address(int family, int type, int protocol, const struct sockaddr *address,
                                 socklen_t length, int64_t deadline) {
     int fd = socket(family, type | SOCK_NONBLOCK, protocol);
 
@@ -117,7 +117,7 @@ static int http_connect_address(int family, int type, int protocol, const struct
     if (signals_running()) {
         status = connect(fd, address, length);
         if (status != 0 && errno == EINPROGRESS) {
-            status = http_wait_connected(fd, deadline);
+            status = http_push_wait_connected(fd, deadline);
         }
     }
 
@@ -135,7 +135,7 @@ static int http_connect_address(int family, int type, int protocol, const struct
     return 0;
 }
 
-static int http_connect(void) {
+static int http_push_connect(void) {
     if (!signals_running()) {
         return -1;
     }
@@ -177,7 +177,7 @@ static int http_connect(void) {
 
                 // Divide the remaining time evenly and pass unused time to later addresses.
                 int64_t candidate_deadline = now + (deadline - now) / candidates_left;
-                status = http_connect_address(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol,
+                status = http_push_connect_address(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol,
                                               candidate->ai_addr, candidate->ai_addrlen, candidate_deadline);
                 if (status == 0) {
                     break;
@@ -197,15 +197,15 @@ static int http_connect(void) {
     }
 
     int family = addr_length == sizeof(addr.ipv6) ? AF_INET6 : AF_INET;
-    return http_connect_address(family, SOCK_STREAM, 0, (const struct sockaddr *)&addr, addr_length, start + TCP_BUDGET_NS);
+    return http_push_connect_address(family, SOCK_STREAM, 0, (const struct sockaddr *)&addr, addr_length, start + TCP_BUDGET_NS);
 }
 
-static int http_init(const config_t *config) {
+static int http_push_init(const config_t *config) {
     if (config == NULL) {
         return -1;
     }
 
-    http_disconnect();
+    http_push_disconnect();
 
     addr = config->target_address;
     addr_length = config->target_address_length;
@@ -325,7 +325,7 @@ static int receive_response(void) {
         }
 
         if (received <= 0) {
-            http_disconnect();
+            http_push_disconnect();
             return -1;
         }
 
@@ -340,7 +340,7 @@ static int receive_response(void) {
     }
 
     if (header_end == NULL) {
-        http_disconnect();
+        http_push_disconnect();
         return -1;
     }
 
@@ -351,7 +351,7 @@ static int receive_response(void) {
     int minor = 0;
 
     if (parse_status_line(response, &major, &minor, &status_code) != 0) {
-        http_disconnect();
+        http_push_disconnect();
         return -1;
     }
 
@@ -359,7 +359,7 @@ static int receive_response(void) {
 
     /* Reuse only bodyless HTTP/1.1 204 responses */
     if (major != 1 || minor != 1 || status_code != 204 || header_end + 4 != response + used) {
-        http_disconnect();
+        http_push_disconnect();
 
         return (status_code >= 200 && status_code < 300) ? 0 : -1;
     }
@@ -371,7 +371,7 @@ static int receive_response(void) {
         char *end = strstr(line, "\r\n");
 
         if (end == NULL) {
-            http_disconnect();
+            http_push_disconnect();
             return -1;
         }
 
@@ -380,7 +380,7 @@ static int receive_response(void) {
         char *colon = strchr(line, ':');
 
         if (colon == NULL) {
-            http_disconnect();
+            http_push_disconnect();
             return -1;
         }
 
@@ -401,14 +401,14 @@ static int receive_response(void) {
                 }
 
                 if (value - token == 5 && strncasecmp(token, "close", 5) == 0) {
-                    http_disconnect();
+                    http_push_disconnect();
                     return 0;
                 }
             }
         }
 
         if (strcasecmp(line, "Transfer-Encoding") == 0 || strcasecmp(line, "Content-Length") == 0) {
-            http_disconnect();
+            http_push_disconnect();
             return 0;
         }
 
@@ -418,7 +418,7 @@ static int receive_response(void) {
     return 0;
 }
 
-static int http_send(const char *data, size_t length) {
+static int http_push_send(const char *data, size_t length) {
     if (data == NULL || length == 0 || !signals_running()) {
         return -1;
     }
@@ -438,7 +438,7 @@ static int http_send(const char *data, size_t length) {
 
     /* Establish connection if needed */
     if (sockfd == -1) {
-        if (http_connect() != 0) {
+        if (http_push_connect() != 0) {
             return -1;
         }
     }
@@ -447,16 +447,16 @@ static int http_send(const char *data, size_t length) {
 
     /* Send header and payload */
     if (send_request(sockfd, header, (size_t)header_length, data, length) != 0) {
-        http_disconnect();
+        http_push_disconnect();
         return -1;
     }
 
     return receive_response();
 }
 
-const output_t output_http = {
-    .name = "http",
-    .init = http_init,
-    .send = http_send,
-    .cleanup = http_disconnect
+const output_t output_http_push = {
+    .name = "http-push",
+    .init = http_push_init,
+    .send = http_push_send,
+    .cleanup = http_push_disconnect
 };

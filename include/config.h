@@ -3,13 +3,13 @@
 
 #include <stdint.h>
 #include <sys/types.h>
-#if WITH_OUTPUT_HTTP
+#if WITH_OUTPUT_HTTP_PUSH
 #include <netinet/in.h>
 
 typedef union {
     struct sockaddr_in ipv4;
     struct sockaddr_in6 ipv6;
-} target_address_t;
+} http_push_address_t;
 #endif
 
 typedef struct {
@@ -29,8 +29,8 @@ typedef struct {
     char target_host[256];
     uint16_t target_port;
     char target_path[256];
-#if WITH_OUTPUT_HTTP
-    target_address_t target_address;
+#if WITH_OUTPUT_HTTP_PUSH
+    http_push_address_t target_address;
     socklen_t target_address_length;
 #endif
 
