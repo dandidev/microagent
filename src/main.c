@@ -17,6 +17,72 @@ typedef enum {
     TRANSMISSION_FAILED
 } transmission_state_t;
 
+enum {
+    COLLECTION_ENCODING_FAILED = -1,
+    COLLECTION_PROCESS_UNAVAILABLE = -2,
+    COLLECTION_PROCESS_TERMINATED = -3,
+    COLLECTION_FAILED = -4
+};
+
+// Positive results are encoded byte counts. Zero indicates an empty encoding.
+static int collect_and_encode(process_t *process, metric_source_t *source, const metric_group_t *groups[],
+                              char *buffer, size_t capacity) {
+    if (!process_is_alive(process)) {
+        if (process->pid > 0) {
+            log_warn("Process lost: PID %ld", (long)process->pid);
+        }
+
+        if (!process->by_name) {
+            log_info("Process terminated");
+            return COLLECTION_PROCESS_TERMINATED;
+        }
+
+        process->pid = 0;
+        source->pid = 0;
+
+        if (process_discover(process) != 0) {
+            return COLLECTION_PROCESS_UNAVAILABLE;
+        }
+
+        source->pid = process->pid;
+        log_info("Process discovered: %s (PID: %ld)", process->name, (long)process->pid);
+    }
+
+    size_t group_count = 0;
+
+    for (size_t i = 0; i < collector_count; i++) {
+        const collector_t *collector = collectors[i];
+
+        if (collector->collect(process->pid, collector->group) != 0) {
+            log_warn("%s collection failed", collector->name);
+        } else if (metrics_normalize(collector->group) != 0) {
+            log_error("%s normalization failed", collector->name);
+        } else {
+            groups[group_count++] = collector->group;
+        }
+    }
+
+    if (group_count == 0) {
+        return COLLECTION_FAILED;
+    }
+
+    if (!process_is_alive(process)) {
+        return COLLECTION_PROCESS_UNAVAILABLE;
+    }
+
+    int length = encoder->encode(groups, group_count, source, buffer, capacity);
+    if (length < 0) {
+        log_error("Encoding failed");
+        return COLLECTION_ENCODING_FAILED;
+    }
+
+    if (length > 0) {
+        log_debug("Encoded %d bytes", length);
+    }
+
+    return length;
+}
+
 int main(int argc, char **argv) {
 
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
@@ -134,79 +200,25 @@ int main(int argc, char **argv) {
     }
 
     while (signals_running()) {
-        if (!process_is_alive(&process)) {
-            if (process.pid > 0) {
-                log_warn("Process lost: PID %ld", (long)process.pid);
-            }
+        int length = collect_and_encode(&process, &source, groups, buffer, sizeof(buffer));
 
-            if (!process.by_name) {
-                log_info("Process terminated");
-                break;
-            }
-
-            process.pid = 0;
-            source.pid = 0;
-
-            if (process_discover(&process) != 0) {
-                // Skip waiting if shutdown was requested
-                if (!signals_running()) {
-                    break;
-                }
-
-                if (scheduler_wait_next(&scheduler) != 0) {
-                    log_error("Scheduler wait failed");
-                    output->cleanup();
-                    return 1;
-                }
-
-                continue;
-            }
-
-            source.pid = process.pid;
-
-            log_info("Process discovered: %s (PID: %ld)", process.name, (long)process.pid);
+        if (length == COLLECTION_PROCESS_TERMINATED) {
+            break;
         }
 
-        size_t group_count = 0;
-
-        for (size_t i = 0; i < collector_count; i++) {
-            const collector_t *collector = collectors[i];
-
-            // Collect metrics
-            if (collector->collect(process.pid, collector->group) != 0) {
-                log_warn("%s collection failed", collector->name);
-            } else {
-                if (metrics_normalize(collector->group) != 0) {
-                    log_error("%s normalization failed", collector->name);
-                } else {
-                    groups[group_count++] = collector->group;
+        if (length > 0) {
+            if (output->send(buffer, (size_t)length) == 0) {
+                if (transmission != TRANSMISSION_ACTIVE) {
+                    log_info("Metrics transmission active");
+                    transmission = TRANSMISSION_ACTIVE;
                 }
-            }
-        }
 
-        if (group_count > 0 && process_is_alive(&process)) {
-            // Encode metrics
-            int length = encoder->encode(groups, group_count, &source, buffer, sizeof(buffer));
-
-            if (length > 0) {
-                log_debug("Encoded %d bytes", length);
-
-                // Send metrics
-                if (output->send(buffer, (size_t)length) == 0) {
-                    if (transmission != TRANSMISSION_ACTIVE) {
-                        log_info("Metrics transmission active");
-                        transmission = TRANSMISSION_ACTIVE;
-                    }
-
-                    log_debug("Metrics sent successfully");
-                } else if (signals_running()) {
-                    if (transmission != TRANSMISSION_FAILED) {
-                        log_warn("Metrics transmission failed");
-                        transmission = TRANSMISSION_FAILED;
-                    }
+                log_debug("Metrics sent successfully");
+            } else if (signals_running()) {
+                if (transmission != TRANSMISSION_FAILED) {
+                    log_warn("Metrics transmission failed");
+                    transmission = TRANSMISSION_FAILED;
                 }
-            } else if (length < 0) {
-                log_error("Encoding failed");
             }
         }
 
