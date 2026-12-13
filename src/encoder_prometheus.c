@@ -6,17 +6,23 @@
 #include <string.h>
 #include <limits.h>
 
+static char escape_code(char c) {
+    switch (c) {
+        case '\\':
+        case '"':
+            return c;
+        case '\n':
+            return 'n';
+        default:
+            return '\0';
+    }
+}
+
 static size_t escaped_length(const char *source) {
     size_t length = 0;
 
     while (*source != '\0') {
-        char c = *source++;
-
-        if (c == '"' || c == '\\' || c == '\n') {
-            length += 2;
-        } else {
-            length++;
-        }
+        length += escape_code(*source++) != '\0' ? 2 : 1;
     }
 
     return length;
@@ -73,34 +79,68 @@ static size_t prometheus_capacity(const metric_group_t *const groups[], size_t g
     return capacity;
 }
 
-static int escape_label(const char *source, char *buffer, size_t capacity) {
-    size_t used = 0;
+static int append_label(char *labels, size_t capacity, size_t *used, const char *prefix, const char *value) {
+    size_t remaining = capacity - *used;
+    size_t prefix_length = strlen(prefix);
 
-    while (*source != '\0') {
-        char c = *source++;
-
-        if (c == '"' || c == '\\' || c == '\n') {
-            if (capacity - used < 3) {
-                return -1;
-            }
-
-            buffer[used++] = '\\';
-            buffer[used++] = (c == '\n') ? 'n' : c;
-        } else {
-            if (capacity - used < 2) {
-                return -1;
-            }
-
-            buffer[used++] = c;
-        }
-    }
-
-    if (used >= capacity) {
+    // Keep room for the closing quote and the terminating NUL.
+    if (remaining < 2 || prefix_length > remaining - 2) {
         return -1;
     }
 
-    buffer[used] = '\0';
+    char *out = labels + *used;
+    memcpy(out, prefix, prefix_length);
+    out += prefix_length;
+    remaining -= prefix_length;
 
+    while (*value != '\0') {
+        char c = *value++;
+        char escaped = escape_code(c);
+        size_t width = escaped == '\0' ? 1 : 2;
+
+        if (remaining < width + 2) {
+            return -1;
+        }
+        if (escaped != '\0') {
+            *out++ = '\\';
+            c = escaped;
+        }
+        *out++ = c;
+        remaining -= width;
+    }
+
+    *out++ = '"';
+    *out = '\0';
+    *used = (size_t)(out - labels);
+    return 0;
+}
+
+static int build_labels(const metric_source_t *source, char *labels, size_t capacity) {
+    size_t used = 0;
+
+    if (append_label(labels, capacity, &used, "{host=\"", source->hostname) != 0 ||
+        append_label(labels, capacity, &used, ",process=\"", source->process) != 0) {
+        return -1;
+    }
+
+    int n = snprintf(labels + used, capacity - used, ",pid=\"%ld\"", (long)source->pid);
+    if (n < 0 || (size_t)n >= capacity - used) {
+        return -1;
+    }
+    used += (size_t)n;
+
+    if (source->service[0] != '\0' && append_label(labels, capacity, &used, ",service=\"", source->service) != 0) {
+        return -1;
+    }
+    if (source->instance[0] != '\0' && append_label(labels, capacity, &used, ",instance=\"", source->instance) != 0) {
+        return -1;
+    }
+    if (capacity - used < 2) {
+        return -1;
+    }
+
+    labels[used++] = '}';
+    labels[used] = '\0';
     return 0;
 }
 
@@ -112,7 +152,6 @@ static int prometheus_encode(const metric_group_t *const groups[], size_t group_
 
     size_t used = 0;
 
-
     if (buffer == NULL || capacity == 0) {
         return -1;
     }
@@ -120,52 +159,9 @@ static int prometheus_encode(const metric_group_t *const groups[], size_t group_
     buffer[0] = '\0';
 
     char labels[2200];
-    char host[sizeof(source->hostname) * 2];
-    char process[sizeof(source->process) * 2];
-    char service[sizeof(source->service) * 2];
-    char instance[sizeof(source->instance) * 2];
-
-    if (escape_label(source->hostname, host, sizeof(host)) != 0 ||
-        escape_label(source->process, process, sizeof(process)) != 0 ||
-        escape_label(source->service, service, sizeof(service)) != 0 ||
-        escape_label(source->instance, instance, sizeof(instance)) != 0) {
+    if (build_labels(source, labels, sizeof(labels)) != 0) {
         return -1;
     }
-
-    int label_length = snprintf(labels, sizeof(labels), "{host=\"%s\",process=\"%s\",pid=\"%ld\"", host, process, (long)source->pid);
-
-    if (label_length < 0 || (size_t)label_length >= sizeof(labels)) {
-        return -1;
-    }
-
-    size_t label_used = (size_t)label_length;
-
-    if (service[0] != '\0') {
-        int n = snprintf(labels + label_used, sizeof(labels) - label_used, ",service=\"%s\"", service);
-
-        if (n < 0 || (size_t)n >= sizeof(labels) - label_used) {
-            return -1;
-        }
-
-        label_used += (size_t)n;
-    }
-
-    if (instance[0] != '\0') {
-        int n = snprintf(labels + label_used, sizeof(labels) - label_used, ",instance=\"%s\"", instance);
-
-        if (n < 0 || (size_t)n >= sizeof(labels) - label_used) {
-            return -1;
-        }
-
-        label_used += (size_t)n;
-    }
-
-    if (sizeof(labels) - label_used < 2) {
-        return -1;
-    }
-
-    labels[label_used++] = '}';
-    labels[label_used] = '\0';
 
     for (size_t g = 0; g < group_count; g++) {
         const metric_group_t *group = groups[g];
