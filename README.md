@@ -162,7 +162,7 @@ MicroAgent supports one active output at a time. All outputs use the same Promet
 
 The first enabled output in this order is the default: HTTP Push, STDOUT, HTTP Pull. Selecting an output that is not included in the build is rejected.
 
-The target host, port and path options are used only by the HTTP Push output. Configuration values are still validated according to the configuration rules above.
+Each build accepts configuration for every output it includes, even when another output is selected. If an output is omitted from the build, its environment variables are ignored and its command-line options are rejected. Help lists settings for compiled-in outputs.
 
 STDOUT keeps metric data separate from operational logs, which are written to `stderr`.
 

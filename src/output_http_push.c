@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
@@ -207,19 +208,19 @@ static int http_push_init(const config_t *config) {
 
     http_push_disconnect();
 
-    addr = config->target_address;
-    addr_length = config->target_address_length;
+    addr = config->push.address;
+    addr_length = config->push.address_length;
     bool ipv6 = addr_length == sizeof(addr.ipv6);
     if (ipv6) {
-        addr.ipv6.sin6_port = htons(config->target_port);
+        addr.ipv6.sin6_port = htons(config->push.port);
     } else if (addr_length != 0) {
-        addr.ipv4.sin_port = htons(config->target_port);
+        addr.ipv4.sin_port = htons(config->push.port);
     }
 
     #if WITH_DNS
         if (addr_length == 0) {
-            strcpy(target_host, config->target_host);
-            snprintf(target_service, sizeof(target_service), "%u", (unsigned int)config->target_port);
+            strcpy(target_host, config->push.host);
+            snprintf(target_service, sizeof(target_service), "%u", (unsigned int)config->push.port);
         }
     #endif
 
@@ -229,13 +230,13 @@ static int http_push_init(const config_t *config) {
         "POST %s HTTP/1.1\r\n"
         "Host: %s%s%s:%u\r\n"
         "Content-Type: text/plain\r\n",
-        config->target_path, left_bracket, config->target_host, right_bracket, (unsigned int)config->target_port);
+        config->push.path, left_bracket, config->push.host, right_bracket, (unsigned int)config->push.port);
 
     if (length < 0 || (size_t)length >= sizeof(request_header)) {
         return -1;
     }
 
-    log_info("HTTP endpoint: http://%s%s%s:%u%s", left_bracket, config->target_host, right_bracket, (unsigned int)config->target_port, config->target_path);
+    log_info("HTTP endpoint: http://%s%s%s:%u%s", left_bracket, config->push.host, right_bracket, (unsigned int)config->push.port, config->push.path);
 
     return 0;
 }
@@ -454,8 +455,126 @@ static int http_push_send(const char *data, size_t length) {
     return receive_response();
 }
 
+static int parse_ipv6_scope(const char *zone, uint32_t *scope_id) {
+    if (*zone == '\0' || strpbrk(zone, "%[]/:") != NULL) {
+        return -1;
+    }
+
+    if (zone[strspn(zone, "0123456789")] == '\0') {
+        uint64_t index;
+        char name[IF_NAMESIZE];
+
+        if (config_parse_number(zone, UINT32_MAX, &index) != 0 || if_indextoname((unsigned int)index, name) == NULL) {
+            return -1;
+        }
+
+        *scope_id = (uint32_t)index;
+    } else {
+        *scope_id = if_nametoindex(zone);
+        if (*scope_id == 0) {
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
+static int config_set_target_host(config_t *config, const char *value) {
+    if (value == NULL) {
+        return -1;
+    }
+
+    // Reject whitespace and control characters
+    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
+        if (*p <= 32 || *p == 127) {
+            return -1;
+        }
+    }
+
+    char host[sizeof(config->push.host)];
+    if (config_parse_string(value, host, sizeof(host)) != 0) {
+        return -1;
+    }
+
+    char *literal = host;
+    bool bracketed = host[0] == '[';
+    if (bracketed) {
+        size_t length = strlen(host);
+        if (host[length - 1] != ']') {
+            return -1;
+        }
+        host[length - 1] = '\0';
+        literal++;
+    }
+
+    http_push_address_t address = {0};
+    socklen_t address_length = 0;
+    if (strpbrk(literal, "[]/") != NULL) {
+        return -1;
+    }
+    if (bracketed || strchr(literal, ':') != NULL) {
+        char *zone = strchr(literal, '%');
+        if (zone != NULL) {
+            *zone++ = '\0';
+            if (parse_ipv6_scope(zone, &address.ipv6.sin6_scope_id) != 0) {
+                return -1;
+            }
+        }
+        if (inet_pton(AF_INET6, literal, &address.ipv6.sin6_addr) != 1 ||
+            (IN6_IS_ADDR_LINKLOCAL(&address.ipv6.sin6_addr) && address.ipv6.sin6_scope_id == 0)) {
+            return -1;
+        }
+        address.ipv6.sin6_family = AF_INET6;
+        address_length = sizeof(address.ipv6);
+    } else if (inet_pton(AF_INET, literal, &address.ipv4.sin_addr) == 1) {
+        address.ipv4.sin_family = AF_INET;
+        address_length = sizeof(address.ipv4);
+    } else if (!WITH_DNS || strchr(literal, '%') != NULL) {
+        return -1;
+    }
+
+    config->push.address = address;
+    config->push.address_length = address_length;
+    return config_parse_string(literal, config->push.host, sizeof(config->push.host));
+}
+
+static int config_set_target_port(config_t *config, const char *value) {
+    uint64_t number;
+
+    if (config_parse_number(value, UINT16_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->push.port = (uint16_t)number;
+
+    return 0;
+}
+
+static int config_set_target_path(config_t *config, const char *value) {
+    if (value == NULL || value[0] != '/') {
+        return -1;
+    }
+
+    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
+        if (*p <= 32 || *p == 127 || *p == '#') {
+            return -1;
+        }
+    }
+
+    return config_parse_string(value, config->push.path, sizeof(config->push.path));
+}
+
+static const config_option_t push_options[] = {
+    {"--target-host", "MICROAGENT_TARGET_HOST", "host", "Target host. IPv6: ::1 or [::1]; link-local: fe80::1%eth0",
+     "127.0.0.1", config_set_target_host},
+    {"--target-port", "MICROAGENT_TARGET_PORT", "port", "Target port", "8428", config_set_target_port},
+    {"--target-path", "MICROAGENT_TARGET_PATH", "path", "Target path", "/api/v1/import/prometheus", config_set_target_path},
+    {0}
+};
+
 const output_t output_http_push = {
     .name = "http-push",
+    .options = push_options,
     .trigger = OUTPUT_PERIODIC,
     .driver.periodic = {
         .init = http_push_init,

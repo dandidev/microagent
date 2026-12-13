@@ -196,20 +196,20 @@ static int wait_for_connections(struct MHD_Daemon *daemon, pull_state_t *state) 
 static int http_pull_run(const config_t *config, char *buffer, size_t capacity,
                          output_collect_fn collect, void *context) {
     pull_state_t state = {.buffer = buffer, .capacity = capacity, .collect = collect, .context = context};
-    http_pull_address_t address = config->listen_address;
+    http_pull_address_t address = config->pull.address;
     const struct sockaddr *bind_address = NULL;
     const void *numeric_address = NULL;
     int family = AF_UNSPEC;
     unsigned int flags = MHD_USE_DUAL_STACK;
 
-    if (config->listen_address_length == sizeof(address.ipv6)) {
-        address.ipv6.sin6_port = htons(config->listen_port);
+    if (config->pull.address_length == sizeof(address.ipv6)) {
+        address.ipv6.sin6_port = htons(config->pull.port);
         bind_address = (const struct sockaddr *)&address.ipv6;
         numeric_address = &address.ipv6.sin6_addr;
         family = AF_INET6;
         flags = MHD_USE_IPv6;
-    } else if (config->listen_address_length == sizeof(address.ipv4)) {
-        address.ipv4.sin_port = htons(config->listen_port);
+    } else if (config->pull.address_length == sizeof(address.ipv4)) {
+        address.ipv4.sin_port = htons(config->pull.port);
         bind_address = (const struct sockaddr *)&address.ipv4;
         numeric_address = &address.ipv4.sin_addr;
         family = AF_INET;
@@ -221,8 +221,8 @@ static int http_pull_run(const config_t *config, char *buffer, size_t capacity,
         return -1;
     }
 
-    struct MHD_Daemon *daemon = MHD_start_daemon(flags, config->listen_port, NULL, NULL, handle_request, &state,
-                                                MHD_OPTION_SOCK_ADDR_LEN, config->listen_address_length, bind_address,
+    struct MHD_Daemon *daemon = MHD_start_daemon(flags, config->pull.port, NULL, NULL, handle_request, &state,
+                                                MHD_OPTION_SOCK_ADDR_LEN, config->pull.address_length, bind_address,
                                                 MHD_OPTION_APP_FD_SETSIZE, FD_SETSIZE,
                                                 MHD_OPTION_CLIENT_DISCIPLINE_LVL, 1,
                                                 MHD_OPTION_CONNECTION_LIMIT, PULL_CONNECTION_LIMIT,
@@ -231,11 +231,11 @@ static int http_pull_run(const config_t *config, char *buffer, size_t capacity,
                                                 MHD_OPTION_NOTIFY_COMPLETED, request_completed, (void *)&state,
                                                 MHD_OPTION_END);
     if (daemon == NULL) {
-        log_error("Failed to start HTTP Pull on %s port %u", host, (unsigned int)config->listen_port);
+        log_error("Failed to start HTTP Pull on %s port %u", host, (unsigned int)config->pull.port);
         return -1;
     }
 
-    log_info("HTTP Pull listening on %s port %u (/metrics)", host, (unsigned int)config->listen_port);
+    log_info("HTTP Pull listening on %s port %u (/metrics)", host, (unsigned int)config->pull.port);
     int status = wait_for_connections(daemon, &state);
     MHD_stop_daemon(daemon);
     if (status != 0) {
@@ -244,8 +244,45 @@ static int http_pull_run(const config_t *config, char *buffer, size_t capacity,
     return status;
 }
 
+static int config_set_listen_address(config_t *config, const char *value) {
+    http_pull_address_t address = {0};
+    socklen_t length = 0;
+
+    if (inet_pton(AF_INET, value, &address.ipv4.sin_addr) == 1) {
+        address.ipv4.sin_family = AF_INET;
+        length = sizeof(address.ipv4);
+    } else if (inet_pton(AF_INET6, value, &address.ipv6.sin6_addr) == 1) {
+        address.ipv6.sin6_family = AF_INET6;
+        length = sizeof(address.ipv6);
+    } else if (strcmp(value, "dual") != 0) {
+        return -1;
+    }
+
+    config->pull.address = address;
+    config->pull.address_length = length;
+    return 0;
+}
+
+static int config_set_listen_port(config_t *config, const char *value) {
+    uint64_t number;
+    if (config_parse_number(value, UINT16_MAX, &number) != 0) {
+        return -1;
+    }
+
+    config->pull.port = (uint16_t)number;
+    return 0;
+}
+
+static const config_option_t pull_options[] = {
+    {"--listen-address", "MICROAGENT_LISTEN_ADDRESS", "addr", "Numeric bind address or dual",
+     "127.0.0.1", config_set_listen_address},
+    {"--listen-port", "MICROAGENT_LISTEN_PORT", "port", "HTTP Pull port", "9469", config_set_listen_port},
+    {0}
+};
+
 const output_t output_http_pull = {
     .name = "http-pull",
+    .options = pull_options,
     .trigger = OUTPUT_REQUEST_DRIVEN,
     .driver.serve = http_pull_run
 };

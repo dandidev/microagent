@@ -30,6 +30,7 @@ typedef int (*request_output_fn)(const config_t *config, char *buffer, size_t ca
 
 typedef struct output {
     const char *name;
+    const config_option_t *options;
     output_trigger_t trigger;
     union {
         periodic_output_t periodic;
