@@ -200,11 +200,11 @@ MICROAGENT_OUTPUT=http-pull MICROAGENT_LISTEN_ADDRESS=dual MICROAGENT_LISTEN_POR
 
 Pull collects on demand, so `--interval` applies only to periodic outputs. The listener returns Prometheus text with `Content-Type: text/plain; version=0.0.4; charset=utf-8`. A scrape returns HTTP 503 when metrics are unavailable. A missing named process is rediscovered on later scrapes. When a scrape detects that a fixed PID has terminated, MicroAgent returns 503 and exits after that response. An idle listener does not poll process state.
 
-The initial limits are eight connections, a 32 KiB libmicrohttpd memory pool per connection, and five seconds of connection inactivity. These limits are internal. Inactivity timeouts can be extended by a client that keeps sending or reading data. They do not impose an absolute connection lifetime or a scrape rate limit. At capacity, new connections can fail before receiving an HTTP status. SIGINT and SIGTERM stop the listener and release connections and queued responses.
+The limits are eight connections, a 32 KiB libmicrohttpd memory pool per connection, and five seconds of connection inactivity. Clients that keep making I/O progress can hold slots beyond five seconds. In testing, eight clients slowly sending incomplete requests occupied every slot and prevented a legitimate scrape until a slot was released. At capacity, new connections can fail before receiving an HTTP status. The inactivity timeout provides no absolute request-header deadline, connection lifetime, or scrape rate limit. SIGINT and SIGTERM stop the listener and release connections and queued responses.
 
 The encoder reuses its existing scratch buffer, capped at 128 KiB. libmicrohttpd copies only the encoded bytes for each active response. Eight maximum-sized responses could retain up to 1 MiB of payload copies in addition to the per-connection pools, scratch buffer, library and allocator overhead, and kernel socket buffers. Actual memory depends on payload sizes and active connections.
 
-Pull serves plaintext without authentication. The default loopback bind limits access to the agent's network namespace. An explicit non-loopback or wildcard bind exposes process metrics to clients that can reach it. Use network access controls for remote scrapes.
+Direct HTTP Pull is intended for loopback or trusted scrapers. Pull serves plaintext without authentication. For access from an untrusted network, place an HTTP gateway in front of MicroAgent. The gateway must enforce an absolute request-header deadline, and network controls must prevent clients from bypassing it. Validate both controls for any documented untrusted-network deployment using the [release validation plan](docs/release-validation.md).
 
 ### Process Selection
 
