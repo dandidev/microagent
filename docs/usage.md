@@ -23,7 +23,7 @@ MicroAgent loads defaults, then environment variables, then CLI arguments. Each 
 
 PID and name are mutually exclusive within one configuration level. The CLI can replace an environment PID with a name or an environment name with a PID. Linux `comm` names are limited to 15 bytes excluding the terminating NUL. See [process identity and sampling](architecture.md#process-identity-and-sampling).
 
-Exactly one output runs. The default priority is HTTP Push, STDOUT, then HTTP Pull. A compiled-in output's settings remain visible and validated while it is inactive. A compiled-out output's environment variables are ignored, its CLI options and selection are rejected, and its settings are absent from help. Ports accept values from 1 through 65535.
+Exactly one output runs. The first compiled output in this order is the default: HTTP Push, HTTP Pull, then STDOUT. A compiled-in output's settings remain visible and validated while it is inactive. A compiled-out output's environment variables are ignored, its CLI options and selection are rejected, and its settings are absent from help. Ports accept values from 1 through 65535.
 
 ```sh
 ./microagent --output stdout --pid 1234
@@ -140,5 +140,8 @@ Open the VictoriaMetrics UI at `http://localhost:8428/vmui/`.
 - Replace `WITH_OUTPUT_HTTP` with `WITH_OUTPUT_HTTP_PUSH` in Make invocations, Docker build arguments, and build automation.
 - Remove Push CLI settings from builds that omit Push. Those builds ignore Push environment settings.
 - Keep existing target host, port, and path names for Push builds. Push remains the default when compiled in.
+
+- Pull plus STDOUT builds now default to HTTP Pull. Set `--output stdout` or `MICROAGENT_OUTPUT=stdout` to retain STDOUT.
+- Choose an explicit HTTP Push or HTTP Pull release profile when upgrading a published archive or image.
 
 See the [Unreleased changelog](../CHANGELOG.md#unreleased-020) for the rest of the 0.2.0 changes.

@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Release archives and images are profile-qualified. Pull plus STDOUT builds now default to HTTP Pull.
 - Renamed the HTTP output to `http-push` and its build flag to `WITH_OUTPUT_HTTP_PUSH`. See [migration from v0.1.0](docs/usage.md#migration-from-v010).
 - Unified output selection, triggering, and configuration through compiled module descriptors and option tables. Compiled-out module settings are no longer available.
 - Unified process sampling and reused the validated STAT observation for STAT metrics while retaining the final identity check.

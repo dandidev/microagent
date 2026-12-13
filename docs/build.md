@@ -43,7 +43,7 @@ MicroAgent uses the [GNU General Public License v3.0](../LICENSE). GNU libmicroh
 
 ## Static musl and Docker
 
-Existing static release builds use the repository Dockerfile, which builds with musl on Alpine, strips the executable, and copies it into a scratch image. It accepts `WITH_STATUS`, `WITH_STAT`, `WITH_IO`, `WITH_FD`, `WITH_DNS`, `WITH_OUTPUT_HTTP_PUSH`, `WITH_OUTPUT_STDOUT`, and `LOG_LEVEL` as build arguments. This recipe leaves Pull disabled and has no `WITH_OUTPUT_HTTP_PULL` build argument.
+Existing static release builds use the repository Dockerfile, which builds with musl on Alpine, strips the executable, and copies it into a scratch image. It accepts `WITH_STATUS`, `WITH_STAT`, `WITH_IO`, `WITH_FD`, `WITH_DNS`, `WITH_OUTPUT_HTTP_PUSH`, `WITH_OUTPUT_STDOUT`, and `LOG_LEVEL` as build arguments. It also accepts `VERSION` and `WITH_OUTPUT_HTTP_PULL`. Pull is disabled by default.
 
 ```sh
 docker build --build-arg WITH_OUTPUT_HTTP_PUSH=0 --build-arg WITH_DNS=0 -t dandidev/microagent:stdout .
@@ -62,4 +62,25 @@ These tags name local builds for the examples. See [integration examples](usage.
 
 The [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0) provides statically linked Linux archives for AMD64, ARM64, and ARMv7. Follow the [v0.1.0 download and checksum instructions](https://github.com/dandidev/microagent/blob/v0.1.0/README.md#download) and use the explicit `ghcr.io/dandidev/microagent:0.1.0` image tag when you need that version. The 0.1.0 artifacts contain the original HTTP and STDOUT outputs, the four collectors, and DNS support.
 
-The current checked-in release workflow builds the default scratch image and packages its executable for the three targets. Current source build capabilities, including Pull, are described above. Final 0.2.0 packaging remains subject to the [release checklist](release-validation.md#packaging-and-publication-checklist).
+## Release profiles for 0.2.0
+
+| Profile | Default HTTP output | Push DNS | HTTP server library |
+| --- | --- | --- | --- |
+| `http-push` | HTTP Push | Enabled | None |
+| `http-pull` | HTTP Pull | Disabled | Static GNU libmicrohttpd 1.0.11 with HTTPS disabled |
+
+Both profiles include all 33 metrics and STDOUT. Each is built for AMD64, ARM64, and ARMv7 using static musl and a scratch image. Release archives use `microagent-<version>-linux-<arch>-<profile>.tar.gz` and container tags use `<version>-<profile>`. The release does not provide an unqualified 0.2.0 archive or image tag. The existing 0.1.0 artifacts and `latest` image are preserved.
+
+### Rebuild HTTP Pull with a modified library
+
+The distributed HTTP Pull executable statically links GNU libmicrohttpd under LGPL 2.1. The accompanying license permits modifying the combined work for your own use and reverse engineering to debug those modifications.
+
+Download and unpack the corresponding-source archive from the [release page](https://github.com/dandidev/microagent/releases). It includes the complete application and library source, the Alpine musl source inputs, and the build recipe. To relink, extract and modify the libmicrohttpd source, then repack it with the original top-level `libmicrohttpd-1.0.11` directory. Put the resulting `libmicrohttpd-1.0.11.tar.gz` next to the extracted Dockerfile. In that copy of the Dockerfile, add `COPY libmicrohttpd-1.0.11.tar.gz /tmp/` just before the Pull build step. Remove the libmicrohttpd download command and replace its pinned SHA-256 with the checksum of your modified tarball. Run from the extracted source tree:
+
+```sh
+docker buildx build --platform linux/amd64 --load -t microagent:local-pull \
+  --build-arg VERSION=0.2.0 --build-arg WITH_OUTPUT_HTTP_PUSH=0 \
+  --build-arg WITH_OUTPUT_HTTP_PULL=1 --build-arg WITH_DNS=0 .
+```
+
+Choose `linux/arm64` or `linux/arm/v7` for those targets. See the [release validation checklist](release-validation.md#packaging-and-publication-checklist).

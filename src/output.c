@@ -19,11 +19,11 @@ static const output_t *const outputs[] = {
 #if WITH_OUTPUT_HTTP_PUSH
     &output_http_push,
 #endif
-#if WITH_OUTPUT_STDOUT
-    &output_stdout,
-#endif
 #if WITH_OUTPUT_HTTP_PULL
     &output_http_pull,
+#endif
+#if WITH_OUTPUT_STDOUT
+    &output_stdout,
 #endif
     NULL
 };
