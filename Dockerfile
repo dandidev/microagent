@@ -1,4 +1,5 @@
-FROM alpine:3.23 AS builder
+
+FROM alpine:3.23 AS build-env
 
 RUN apk add --no-cache gcc=15.2.0-r2 musl-dev=1.2.5-r24 make binutils
 
@@ -19,6 +20,8 @@ RUN if [ "$WITH_OUTPUT_HTTP_PULL" = 1 ]; then \
         make -j2 && make install; \
         test -f /usr/local/lib/libmicrohttpd.a; \
     fi
+
+FROM build-env AS builder
 
 WORKDIR /build
 

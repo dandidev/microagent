@@ -1,22 +1,73 @@
-# Benchmark provenance and reproduction
+# MicroAgent benchmarks
 
-The [historical 0.1.0 report](../benchmarks/release-0.1.0/run-20261208T183440Z-7LiNLWQe.md) recorded native x86-64 results from source commit `080fb647b94f15ab616484f83df0e2f3b074a2cb`. It measured GCC's default repository flags, all four collectors, both outputs with DNS, and INFO logging. The measured source predates the published `v0.1.0` tag. The results describe that build and workload. They are separate from measurements of the static musl release executable or any Pull-enabled build.
+## Execution efficiency
 
-The benchmark harness requires Linux, Bash, Git, Python 3, GCC, GNU Make, binutils, coreutils, util-linux, and strace. It uses loopback sockets, procfs accounting, and permission to trace a child. Run it in an isolated source directory because it builds and restores the default executable there.
-
-To reproduce the historical source and use the release-era harness, run from the repository root:
+From the repository root, run:
 
 ```sh
-work=$(mktemp -d)
-git clone --no-hardlinks . "$work"
-git -C "$work" checkout --detach 080fb647b94f15ab616484f83df0e2f3b074a2cb
-git -C "$work" archive v0.1.0 benchmarks | tar -x -C "$work"
-(
-  cd "$work"
-  ./benchmarks/run.sh 0.1.0
-)
+./benchmarks/execution_efficiency.sh
 ```
 
-The measured source revision predates the committed harness, so the two inputs are pinned separately. The runner records the application checkout at HEAD. The copied benchmark directory is expected to appear as untracked. Record the harness revision with the result as well.
+When no executables are specified, the script measures all seven output combinations in both dynamic and static builds. Missing build variants are built automatically. Existing executables are reused without rebuilding.
 
-For a new comparison, record the application commit, harness commit, compiler and flags, libc, dependency set, link mode, architecture, workload, repetitions, and measurement method. The existing harness exercises periodic HTTP Push and STDOUT in current source builds. A Pull comparison requires a separately recorded scrape workload and measurements. Keep historical and new results separate and report per-profile variability.
+Specific executables can also be measured:
+
+```sh
+./benchmarks/execution_efficiency.sh ./microagent-stdout-static
+./benchmarks/execution_efficiency.sh ./microagent-full ./microagent-full-static
+./benchmarks/execution_efficiency.sh ./microagent-full-static --release 0.2.0
+```
+
+### Measurement scope
+
+The benchmark records:
+
+- Executable size, ELF sections, Text, Data and BSS.
+- Linking mode and direct dynamic dependencies.
+- Executable version and SHA-256 hash.
+- User-space hardware performance counters.
+- Instructions, cycles, cache misses, branches and branch misses per completed collection.
+- IPC, branch miss rate and cache MPKI.
+- System call counts and system calls per completed collection.
+
+Raw measurement results are included in the report.
+
+### Workload
+
+The script monitors an idle external process using all four collectors, provided they are enabled in the executable.
+
+Each supported output mode is measured independently:
+
+- STDOUT: periodic collection at a one-second interval.
+- HTTP Push: periodic collection at a one-second interval, using a local ncat receiver.
+- HTTP Pull: sequential curl requests over IPv4 loopback, approximately once per second.
+
+Hardware counters and system calls are measured in separate 61-second trials. Measurements include process startup and shutdown. Hardware counters cover user space only.
+
+### Requirements
+
+The benchmark requires Linux, Bash, GNU binutils, GNU coreutils and util-linux.
+
+Additional requirements depend on the measurement and output mode:
+
+- perf for hardware performance counters.
+- strace for system call measurements.
+- curl for HTTP Pull.
+- ncat for HTTP Push.
+- GNU Make and a suitable native compiler for missing dynamic builds.
+- Docker for missing static builds.
+
+The host must permit hardware performance counter access and tracing of child processes.
+
+### Reports
+
+Each execution writes a unique Markdown report under:
+
+- `benchmarks/development/`
+- `benchmarks/release-<version>/`
+
+Release mode checks the reported version of each executable. Git tags are not required.
+
+Executable hashes identify the measured artifacts, but source and build provenance are not independently verified.
+
+Keep the measurement environment consistent across comparisons. Hardware counter results may vary with host activity, CPU scheduling, compiler configuration and linked libraries.

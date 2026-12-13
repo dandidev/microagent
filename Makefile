@@ -1,3 +1,4 @@
+
 VERSION ?= 0.1.0
 
 CC = gcc
@@ -91,9 +92,37 @@ HEADERS = $(wildcard include/*.h)
 $(TARGET): $(SOURCES) $(HEADERS) FORCE
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SOURCES) -o $(TARGET) $(MHD_LIBS)
 
-.PHONY: clean FORCE
+VARIANTS = stdout http-push http-pull stdout-http-push stdout-http-pull http-push-http-pull full
+VARIANT_TARGETS = $(addprefix build-variant-,$(VARIANTS))
+VARIANT_BINARIES = $(addprefix microagent-,$(VARIANTS))
+VARIANT_SUFFIX ?=
+
+.PHONY: clean FORCE variants variants-static $(VARIANT_TARGETS)
+
+variants: $(VARIANT_TARGETS)
+
+variants-static:
+	docker build --target build-env --build-arg WITH_OUTPUT_HTTP_PULL=1 -t microagent-build .
+	docker run --rm --user "$$(id -u):$$(id -g)" \
+		-v "$(CURDIR):/build" -w /build \
+		-e PKG_CONFIG_PATH=/usr/local/lib/pkgconfig \
+		microagent-build make variants CC="gcc -static -s" PKG_CONFIG="pkgconf --static" \
+		VERSION=$(VERSION) LOG_LEVEL=$(LOG_LEVEL) WITH_DNS=$(WITH_DNS) VARIANT_SUFFIX=-static
+
+build-variant-stdout:                 OUTPUTS = 1 0 0
+build-variant-http-push:              OUTPUTS = 0 1 0
+build-variant-http-pull:              OUTPUTS = 0 0 1
+build-variant-stdout-http-push:       OUTPUTS = 1 1 0
+build-variant-stdout-http-pull:       OUTPUTS = 1 0 1
+build-variant-http-push-http-pull:    OUTPUTS = 0 1 1
+build-variant-full:                   OUTPUTS = 1 1 1
+
+$(VARIANT_TARGETS): build-variant-%:
+	$(MAKE) TARGET=microagent-$*$(VARIANT_SUFFIX) WITH_STATUS=1 WITH_STAT=1 WITH_IO=1 WITH_FD=1 \
+		WITH_OUTPUT_STDOUT=$(word 1,$(OUTPUTS)) WITH_OUTPUT_HTTP_PUSH=$(word 2,$(OUTPUTS)) \
+		WITH_OUTPUT_HTTP_PULL=$(word 3,$(OUTPUTS)) microagent-$*$(VARIANT_SUFFIX)
 
 FORCE:
 
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(VARIANT_BINARIES) $(addsuffix -static,$(VARIANT_BINARIES))
