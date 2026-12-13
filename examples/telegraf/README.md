@@ -17,7 +17,7 @@ Telegraf 1.40.4 is built with the HTTP listener, Prometheus parser and Prometheu
 
 ## Start
 
-From the repository root, start the example. Compose builds both MicroAgent sidecars from the current source.
+First [build the demo image](../../docs/usage.md#demo-image). Then start the example from the repository root. Compose builds both MicroAgent sidecars from the current source.
 
 ```bash
 cd examples/telegraf

@@ -16,3 +16,13 @@ Run these checks against the release build. Use controlled clients and verify th
 ## Untrusted-network deployment examples
 
 For each documented example, validate the deployed gateway configuration with a slowly sent partial first request and a partial request on a reused connection. Verify that the gateway ends both at the configured absolute request-header deadline despite continued byte progress, and that normal scrapes succeed. Verify from the untrusted network that clients cannot reach MicroAgent directly over any enabled address family.
+
+## Packaging and publication checklist
+
+- Confirm the final Push and Pull release profiles and their architecture coverage. Check each release build's version and enabled modules against its manifest.
+- Record final archive names, image tags and digests, and checksums from the packaged artifacts.
+- Record the actual versions and license notices for distributed dependencies. Verify that the Pull-disabled artifacts have no libmicrohttpd dependency.
+- Run the full release regression on the packaged profiles. Distinguish QEMU smoke tests from native tests.
+- Record stripped and unstripped size, dependency closure, and matched runtime measurements using the [benchmark provenance guide](benchmarks.md). Publish measured results with their profile and environment.
+- Record gateway validation results before publishing any untrusted-network deployment example.
+- Update the public download and install instructions after the release artifacts are available.
