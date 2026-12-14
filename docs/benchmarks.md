@@ -64,6 +64,33 @@ are reused without rebuilding.
 After modifying the source code or build configuration, explicitly
 rebuild the benchmark executables before running new measurements.
 
+
+### Preventing system suspension
+
+For long benchmark runs, the optional `--no-sleep` argument
+prevents automatic system suspension using `systemd-inhibit`.
+
+```sh
+make benchmark-full BENCHMARK_ARGS="--no-sleep"
+```
+
+For release benchmarks:
+
+```sh
+make benchmark-full BENCHMARK_ARGS="--release 0.2.0 --no-sleep"
+```
+
+The inhibitor remains active throughout the benchmark, including
+automatic builds, and is released when the benchmark terminates.
+
+This option requires systemd-inhibit, a running systemd-logind
+service and sufficient permissions to acquire an inhibitor lock.
+
+If the inhibitor cannot be acquired, the benchmark does not start.
+
+No persistent power management settings are modified.
+
+
 ### Measuring selected executables
 
 Specific executables can be selected using `BENCHMARK_ARGS`:
@@ -101,7 +128,7 @@ For release measurements, start with a clean build:
 ```sh
 make benchmark-clean
 make -j benchmark-build VERSION=0.2.0
-make benchmark-full BENCHMARK_ARGS="--release 0.2.0"
+make benchmark-full BENCHMARK_ARGS="--release 0.2.0 --no-sleep"
 ```
 
 Release mode checks the reported version of each executable.
@@ -230,6 +257,8 @@ Additional requirements depend on the measurement and output mode:
 - GNU libmicrohttpd 1.x development package and pkg-config for
   native builds with HTTP Pull support.
 - Docker for missing static builds.
+- systemd-inhibit and a running systemd-logind service for
+  optional sleep inhibition (--no-sleep).
 
 The host must permit hardware performance counter access and
 tracing of child processes.

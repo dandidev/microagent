@@ -6,12 +6,17 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 benchmark_dir="$root/benchmarks/bin"
 release=
 syscalls=0
+no_sleep=0
 binaries=()
 
 while (($#)); do
     case "$1" in
         --syscalls)
             syscalls=1
+            shift
+            ;;
+        --no-sleep)
+            no_sleep=1
             shift
             ;;
         --release)
@@ -25,6 +30,24 @@ while (($#)); do
             ;;
     esac
 done
+
+# Hold an inhibitor for the entire benchmark, including automatic builds.
+if ((no_sleep)); then
+    if ! command -v systemd-inhibit >/dev/null; then
+        echo "--no-sleep requires systemd-inhibit" >&2
+        exit 1
+    fi
+
+    args=()
+    if ((syscalls)); then args+=(--syscalls); fi
+    if [[ -n $release ]]; then args+=(--release "$release"); fi
+    args+=("${binaries[@]}")
+
+    exec systemd-inhibit --what=sleep:idle --mode=block \
+        --who="MicroAgent benchmark" \
+        --why="Execution efficiency measurement" \
+        -- bash "$0" "${args[@]}"
+fi
 
 # Build missing variants when no executables are specified.
 if ((${#binaries[@]} == 0)); then
