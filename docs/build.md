@@ -1,6 +1,6 @@
 # Build and packaging reference
 
-These build instructions describe current `develop`. They require Linux, a C11 compiler such as GCC, libc development headers, and GNU Make. Use Git to obtain the source. The supported Linux targets are AMD64 (x86-64), ARM64 (AArch64), and ARMv7. Validation has used native x86-64 and ARM functional smoke tests under QEMU. QEMU results do not represent native ARM performance.
+These build instructions describe MicroAgent v0.2.0. They require Linux, a C11 compiler such as GCC, libc development headers, and GNU Make. Use Git to obtain the source. The supported Linux targets are AMD64 (x86-64), ARM64 (AArch64), and ARMv7. Validation has used native x86-64 and ARM functional smoke tests under QEMU. QEMU results do not represent native ARM performance.
 
 ## Build profiles
 
@@ -58,9 +58,29 @@ docker build --build-arg WITH_OUTPUT_STDOUT=0 -t dandidev/microagent:http-push .
 
 These tags name local builds for the examples. See [integration examples](usage.md#integration-examples) for a Compose setup.
 
+
 ## Published artifacts
 
-The [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0) provides statically linked Linux archives for AMD64, ARM64, and ARMv7. Follow the [v0.1.0 download and checksum instructions](https://github.com/dandidev/microagent/blob/v0.1.0/README.md#download) and use the explicit `ghcr.io/dandidev/microagent:0.1.0` image tag when you need that version. The 0.1.0 artifacts contain the original HTTP and STDOUT outputs, the four collectors, and DNS support.
+The [v0.2.0 release](https://github.com/dandidev/microagent/releases/tag/v0.2.0)
+provides statically linked Linux archives for AMD64, ARM64, and ARMv7
+in two release profiles: HTTP Push and HTTP Pull.
+
+| Architecture | HTTP Push archive | HTTP Pull archive |
+| --- | --- | --- |
+| AMD64 | `microagent-0.2.0-linux-amd64-http-push.tar.gz` | `microagent-0.2.0-linux-amd64-http-pull.tar.gz` |
+| ARM64 | `microagent-0.2.0-linux-arm64-http-push.tar.gz` | `microagent-0.2.0-linux-arm64-http-pull.tar.gz` |
+| ARMv7 | `microagent-0.2.0-linux-armv7-http-push.tar.gz` | `microagent-0.2.0-linux-armv7-http-pull.tar.gz` |
+
+Container images are available under:
+
+- `ghcr.io/dandidev/microagent:0.2.0-http-push`
+- `ghcr.io/dandidev/microagent:0.2.0-http-pull`
+
+The [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0)
+remains available. Follow the
+[v0.1.0 instructions](https://github.com/dandidev/microagent/blob/v0.1.0/README.md)
+when using those artifacts.
+
 
 ## Release profiles for 0.2.0
 

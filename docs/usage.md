@@ -1,6 +1,6 @@
 # Usage and deployment
 
-This guide describes current `develop`. For a published 0.1.0 binary or image, use the [v0.1.0 README](https://github.com/dandidev/microagent/blob/v0.1.0/README.md).
+This guide describes MicroAgent v0.2.0. For a v0.1.0 binary or image, use the [v0.1.0 README](https://github.com/dandidev/microagent/blob/v0.1.0/README.md).
 
 ## Configuration
 
@@ -144,4 +144,4 @@ Open the VictoriaMetrics UI at `http://localhost:8428/vmui/`.
 - Pull plus STDOUT builds now default to HTTP Pull. Set `--output stdout` or `MICROAGENT_OUTPUT=stdout` to retain STDOUT.
 - Choose an explicit HTTP Push or HTTP Pull release profile when upgrading a published archive or image.
 
-See the [Unreleased changelog](../CHANGELOG.md#unreleased-020) for the rest of the 0.2.0 changes.
+See the [v0.2.0 changelog](../CHANGELOG.md#020) for the rest of the 0.2.0 changes.

@@ -26,12 +26,12 @@ flowchart TD
     O -->|"stdout"| W["Write to standard output"]
 ```
 
-## Quick start from develop
+## Quick start from source
 
 On Linux with GCC, libc development headers, GNU Make, and Git:
 
 ```sh
-git clone --branch develop https://github.com/dandidev/microagent.git
+git clone --branch v0.2.0 https://github.com/dandidev/microagent.git
 cd microagent
 make
 ./microagent --output stdout
@@ -52,9 +52,62 @@ make WITH_OUTPUT_HTTP_PULL=1
 
 From another terminal, run `curl http://127.0.0.1:9469/metrics`. Read the [Pull deployment policy](docs/usage.md#http-pull-deployment) before exposing the listener beyond trusted scrapers.
 
-## Published v0.1.0
 
-Get the published Linux archives from the [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0) or use the published image `ghcr.io/dandidev/microagent:0.1.0`. These artifacts use the [v0.1.0 instructions](https://github.com/dandidev/microagent/blob/v0.1.0/README.md). The source quick start above uses the current implementation, including renamed Push options and optional HTTP Pull.
+## Download
+
+MicroAgent v0.2.0 is available in two release profiles:
+
+| Profile | Included outputs | Default output |
+| --- | --- | --- |
+| `http-push` | HTTP Push, STDOUT | HTTP Push |
+| `http-pull` | HTTP Pull, STDOUT | HTTP Pull |
+
+Both profiles include all 33 metrics and are available for
+Linux AMD64, ARM64, and ARMv7.
+
+Download the statically linked Linux archives from the
+[v0.2.0 release](https://github.com/dandidev/microagent/releases/tag/v0.2.0).
+
+### Container images
+
+HTTP Push:
+
+```sh
+docker pull ghcr.io/dandidev/microagent:0.2.0-http-push
+```
+
+HTTP Pull:
+
+```sh
+docker pull ghcr.io/dandidev/microagent:0.2.0-http-pull
+```
+
+Select the release profile explicitly. No unqualified `0.2.0`
+image tag is provided.
+
+The existing [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0)
+and its container images remain available. The `latest` image
+continues to reference v0.1.0.
+
+See the [build and packaging reference](docs/build.md) and
+[migration guide](docs/usage.md#migration-from-v010).
+
+## Benchmarks
+
+The v0.2.0 execution efficiency benchmark covers seven output
+combinations in both dynamic and static builds.
+
+All 192 measurement trials passed validation.
+
+| Static build | Executable size |
+| --- | ---: |
+| STDOUT only | 71,976 bytes |
+| HTTP Push + STDOUT | 100,648 bytes |
+| HTTP Pull + STDOUT | 215,352 bytes |
+| All outputs | 239,928 bytes |
+
+See the [v0.2.0 benchmark results](benchmarks/release-0.2.0/)
+and [benchmark methodology](docs/benchmarks.md).
 
 ## Reference
 
