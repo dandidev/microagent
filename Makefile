@@ -92,37 +92,71 @@ HEADERS = $(wildcard include/*.h)
 $(TARGET): $(SOURCES) $(HEADERS) FORCE
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SOURCES) -o $(TARGET) $(MHD_LIBS)
 
-VARIANTS = stdout http-push http-pull stdout-http-push stdout-http-pull http-push-http-pull full
-VARIANT_TARGETS = $(addprefix build-variant-,$(VARIANTS))
-VARIANT_BINARIES = $(addprefix microagent-,$(VARIANTS))
-VARIANT_SUFFIX ?=
+# Benchmark build configuration
 
-.PHONY: clean FORCE variants variants-static $(VARIANT_TARGETS)
+BENCHMARK_DIR = benchmarks/bin
 
-variants: $(VARIANT_TARGETS)
+BENCHMARK_VARIANTS = stdout http-push http-pull \
+                     stdout-http-push stdout-http-pull \
+                     http-push-http-pull full
 
-variants-static:
+BENCHMARK_TARGETS = $(addprefix build-benchmark-variant-,$(BENCHMARK_VARIANTS))
+BENCHMARK_BINARIES = $(addprefix $(BENCHMARK_DIR)/microagent-,$(BENCHMARK_VARIANTS))
+
+BENCHMARK_SUFFIX ?=
+BENCHMARK_ARGS ?=
+
+.PHONY: clean FORCE benchmark-build benchmark-variants \
+        benchmark-variants-static benchmark-clean \
+        benchmark benchmark-full $(BENCHMARK_TARGETS)
+
+# Benchmark build targets
+
+benchmark-build: benchmark-variants benchmark-variants-static
+
+benchmark-variants: $(BENCHMARK_TARGETS)
+
+benchmark-variants-static:
 	docker build --target build-env --build-arg WITH_OUTPUT_HTTP_PULL=1 -t microagent-build .
 	docker run --rm --user "$$(id -u):$$(id -g)" \
 		-v "$(CURDIR):/build" -w /build \
 		-e PKG_CONFIG_PATH=/usr/local/lib/pkgconfig \
-		microagent-build make variants CC="gcc -static -s" PKG_CONFIG="pkgconf --static" \
-		VERSION=$(VERSION) LOG_LEVEL=$(LOG_LEVEL) WITH_DNS=$(WITH_DNS) VARIANT_SUFFIX=-static
+		microagent-build make benchmark-variants \
+		CC="gcc -static -s" PKG_CONFIG="pkgconf --static" \
+		VERSION=$(VERSION) LOG_LEVEL=$(LOG_LEVEL) WITH_DNS=$(WITH_DNS) \
+		BENCHMARK_SUFFIX=-static
 
-build-variant-stdout:                 OUTPUTS = 1 0 0
-build-variant-http-push:              OUTPUTS = 0 1 0
-build-variant-http-pull:              OUTPUTS = 0 0 1
-build-variant-stdout-http-push:       OUTPUTS = 1 1 0
-build-variant-stdout-http-pull:       OUTPUTS = 1 0 1
-build-variant-http-push-http-pull:    OUTPUTS = 0 1 1
-build-variant-full:                   OUTPUTS = 1 1 1
+build-benchmark-variant-stdout:                 OUTPUTS = 1 0 0
+build-benchmark-variant-http-push:              OUTPUTS = 0 1 0
+build-benchmark-variant-http-pull:              OUTPUTS = 0 0 1
+build-benchmark-variant-stdout-http-push:       OUTPUTS = 1 1 0
+build-benchmark-variant-stdout-http-pull:       OUTPUTS = 1 0 1
+build-benchmark-variant-http-push-http-pull:    OUTPUTS = 0 1 1
+build-benchmark-variant-full:                   OUTPUTS = 1 1 1
 
-$(VARIANT_TARGETS): build-variant-%:
-	$(MAKE) TARGET=microagent-$*$(VARIANT_SUFFIX) WITH_STATUS=1 WITH_STAT=1 WITH_IO=1 WITH_FD=1 \
-		WITH_OUTPUT_STDOUT=$(word 1,$(OUTPUTS)) WITH_OUTPUT_HTTP_PUSH=$(word 2,$(OUTPUTS)) \
-		WITH_OUTPUT_HTTP_PULL=$(word 3,$(OUTPUTS)) microagent-$*$(VARIANT_SUFFIX)
+$(BENCHMARK_TARGETS): build-benchmark-variant-%:
+	mkdir -p $(BENCHMARK_DIR)
+	$(MAKE) TARGET=$(BENCHMARK_DIR)/microagent-$*$(BENCHMARK_SUFFIX) \
+		WITH_STATUS=1 WITH_STAT=1 WITH_IO=1 WITH_FD=1 \
+		WITH_OUTPUT_STDOUT=$(word 1,$(OUTPUTS)) \
+		WITH_OUTPUT_HTTP_PUSH=$(word 2,$(OUTPUTS)) \
+		WITH_OUTPUT_HTTP_PULL=$(word 3,$(OUTPUTS)) \
+		$(BENCHMARK_DIR)/microagent-$*$(BENCHMARK_SUFFIX)
+
+# Benchmark execution targets
+
+benchmark:
+	./benchmarks/execution_efficiency.sh $(BENCHMARK_ARGS)
+
+benchmark-full:
+	./benchmarks/execution_efficiency.sh --syscalls $(BENCHMARK_ARGS)
+
+# Cleanup targets
+
+benchmark-clean:
+	rm -f $(BENCHMARK_BINARIES) $(addsuffix -static,$(BENCHMARK_BINARIES))
 
 FORCE:
 
-clean:
-	rm -f $(TARGET) $(VARIANT_BINARIES) $(addsuffix -static,$(VARIANT_BINARIES))
+clean: benchmark-clean
+	rm -f $(TARGET)

@@ -3,6 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+benchmark_dir="$root/benchmarks/bin"
 release=
 syscalls=0
 binaries=()
@@ -31,14 +32,14 @@ if ((${#binaries[@]} == 0)); then
 
     for suffix in "" "-static"; do
         for variant in "${variants[@]}"; do
-            if [[ ! -x "$root/microagent-$variant$suffix" ]]; then
-                make -C "$root" "variants$suffix" ${release:+VERSION=$release}
+            if [[ ! -x "$benchmark_dir/microagent-$variant$suffix" ]]; then
+                make -C "$root" "benchmark-variants$suffix" ${release:+VERSION=$release}
                 break
             fi
         done
 
         for variant in "${variants[@]}"; do
-            binaries+=("$root/microagent-$variant$suffix")
+            binaries+=("$benchmark_dir/microagent-$variant$suffix")
         done
     done
 fi

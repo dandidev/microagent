@@ -1,6 +1,2 @@
-/*
-!/.gitignore
-!/execution_efficiency.sh
-!/release-[0-9]*.[0-9]*.[0-9]*/
-/release-[0-9]*.[0-9]*.[0-9]*/*
-!/release-[0-9]*.[0-9]*.[0-9]*/*.md
+/development
+/bin
