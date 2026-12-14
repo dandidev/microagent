@@ -1,6 +1,6 @@
 # MicroAgent with Telegraf
 
-This example connects two instances of the demo application to a pull-based monitoring backend. Each MicroAgent 0.1.0 sidecar shares its demo's PID namespace and identifies its samples with `instance="demo1"` or `instance="demo2"`.
+This example connects two instances of the demo application to a pull-based monitoring backend. Each MicroAgent sidecar shares its demo's PID namespace and identifies its samples with `instance="demo1"` or `instance="demo2"`.
 
 ## How It Works
 
@@ -11,13 +11,13 @@ demo2 ← MicroAgent ──┘
          ingestion network                 monitoring network
 ```
 
-MicroAgent posts Prometheus text to `http://telegraf:8428/api/v1/import/prometheus`. Telegraf returns HTTP 204 on successful ingestion and exposes the latest cached value for each series at `http://telegraf:9273/metrics`. VictoriaMetrics scrapes that endpoint every second. The matching Prometheus input and output formats preserve metric names and labels, and `honor_labels` preserves the application instance label at scrape time.
+MicroAgent uses the `http-push` output to send Prometheus text to `http://telegraf:8428/api/v1/import/prometheus`. Telegraf returns HTTP 204 on successful ingestion and exposes the latest cached value for each series at `http://telegraf:9273/metrics`. VictoriaMetrics scrapes that endpoint every second. The matching Prometheus input and output formats preserve metric names and labels, and `honor_labels` preserves the application instance label at scrape time.
 
 Telegraf 1.40.4 is built with the HTTP listener, Prometheus parser and Prometheus client output. The gateway runs as a non-root user in a scratch image. It joins both Docker networks, while VictoriaMetrics joins only the monitoring network. The gateway ports are available within Docker. Only the VictoriaMetrics UI and API are published on host loopback. This example uses plain HTTP.
 
 ## Start
 
-From the repository root:
+First [build the demo image](../../docs/usage.md#demo-image). Then start the example from the repository root. Compose builds both MicroAgent sidecars from the current source.
 
 ```bash
 cd examples/telegraf

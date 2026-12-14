@@ -10,12 +10,13 @@ services:
       - ingestion
 
   microagent1:
-    image: ghcr.io/dandidev/microagent:0.1.0
+    build: ../..
     pid: "service:demo1"
     depends_on:
       - demo1
       - telegraf
     environment:
+      MICROAGENT_OUTPUT: http-push
       MICROAGENT_PROCESS: demo
       MICROAGENT_SERVICE: demo
       MICROAGENT_INSTANCE: demo1
@@ -24,12 +25,13 @@ services:
       - ingestion
 
   microagent2:
-    image: ghcr.io/dandidev/microagent:0.1.0
+    build: ../..
     pid: "service:demo2"
     depends_on:
       - demo2
       - telegraf
     environment:
+      MICROAGENT_OUTPUT: http-push
       MICROAGENT_PROCESS: demo
       MICROAGENT_SERVICE: demo
       MICROAGENT_INSTANCE: demo2

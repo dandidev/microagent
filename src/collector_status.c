@@ -94,7 +94,8 @@ static metric_group_t status_group = {
     .count = STATUS_METRIC_COUNT
 };
 
-static int status_collect(pid_t pid, metric_group_t *group) {
+static int status_collect(const process_sample_t *sample, metric_group_t *group) {
+    pid_t pid = sample->pid;
     if (group == NULL) {
         return -1;
     }

@@ -18,17 +18,23 @@ jobs:
       matrix:
         include:
           - name: default
-            http: 1
+            http_push: 1
             stdout: 1
             dns: 1
 
-          - name: http-only
-            http: 1
+          - name: http-push-only
+            http_push: 1
             stdout: 0
             dns: 1
 
           - name: stdout-only
-            http: 0
+            http_push: 0
+            stdout: 1
+            dns: 0
+
+          - name: http-pull
+            http_push: 0
+            http_pull: 1
             stdout: 1
             dns: 0
 
@@ -39,12 +45,22 @@ jobs:
           persist-credentials: false
 
       - name: Build
+        if: matrix.http_pull != 1
         run: |
           make \
             CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2" \
-            WITH_OUTPUT_HTTP=${{ matrix.http }} \
+            WITH_OUTPUT_HTTP_PUSH=${{ matrix.http_push }} \
             WITH_OUTPUT_STDOUT=${{ matrix.stdout }} \
             WITH_DNS=${{ matrix.dns }}
+
+      - name: Build HTTP Pull
+        if: matrix.http_pull == 1
+        run: |
+          docker build --build-arg WITH_OUTPUT_HTTP_PUSH=0 --build-arg WITH_OUTPUT_HTTP_PULL=1 \
+            --build-arg WITH_DNS=0 -t microagent-ci .
+          container=$(docker create microagent-ci)
+          docker cp "$container:/microagent" ./microagent
+          docker rm "$container"
 
       - name: Check version
         run: ./microagent --version
@@ -59,3 +75,13 @@ jobs:
           timeout 3s ./microagent --output stdout > metrics.txt || status=$?
           test "$status" -eq 124
           grep -q '^microagent_fd_open{' metrics.txt
+
+      - name: Test HTTP Pull default
+        if: matrix.http_pull == 1
+        run: |
+          ./microagent --help | grep -F 'Output: http-pull, stdout (default: http-pull)'
+          ./microagent --listen-port 19469 &
+          agent=$!
+          trap 'kill "$agent"; wait "$agent"' EXIT
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:19469/metrics > metrics.txt
+          test "$(grep -c '^microagent_' metrics.txt)" -eq 33

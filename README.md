@@ -1,485 +1,121 @@
 # MicroAgent
 
-MicroAgent is a lightweight Linux process monitoring agent written in C, designed for ARM and x86_64 platforms, including embedded systems and resource-constrained environments such as Raspberry Pi. It collects process metrics directly from `/proc` and provides a modular architecture with pluggable encoders and outputs, currently supporting Prometheus text format over HTTP and STDOUT.
+MicroAgent monitors a Linux process from `/proc` on x86-64, ARM64, and ARMv7. It exports up to 33 metrics in Prometheus text format through one selected output.
 
-## Quick Start
+- **Collect locally. Calculate centrally.** MicroAgent reports process measurements. The backend calculates rates, aggregates, and alerts.
+- **Pay only for what you use.** Collectors, outputs, and Push DNS support can be selected at build time.
+- **Minimize by design, not by compression.** The core uses no explicit heap allocation and runs on one thread. Libraries can allocate internally.
+- **Never monitor at the expense of the monitored application.** Choose the collectors and collection or scrape cadence appropriate for the monitored process. Pull collects on demand, with no background collector or persistent metric cache.
+- **One collection pipeline. Multiple triggers and outputs.** Periodic ticks and eligible scrapes use the same sampling, normalization, and encoding logic.
 
-### Requirements
+The output is selected once at startup. The three delivery paths below are alternatives.
 
-- Linux (AMD64, ARM64 or ARMv7)
-- A running VictoriaMetrics instance or compatible HTTP endpoint when using HTTP output (not required for STDOUT)
-
-### Download
-
-Prebuilt, statically linked Linux binaries are available from [GitHub Releases](https://github.com/dandidev/microagent/releases).
-
-| Architecture | Release archive |
-| --- | --- |
-| AMD64 (x86_64) | `microagent-0.1.0-linux-amd64.tar.gz` |
-| ARM64 (aarch64) | `microagent-0.1.0-linux-arm64.tar.gz` |
-| ARMv7 (32-bit ARM) | `microagent-0.1.0-linux-armv7.tar.gz` |
-
-Download the archive for your architecture and the accompanying `SHA256SUMS` file. For example, on AMD64:
-
-```bash
-sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf microagent-0.1.0-linux-amd64.tar.gz
-cd microagent-0.1.0-linux-amd64
-./microagent --version
+```mermaid
+flowchart TD
+    T["Trigger for the selected output"] --> P["Validate process identity and start sample"]
+    P --> C["Shared collection"]
+    S["/proc/PID/status · STATUS · 20 metrics"] --> C
+    A["/proc/PID/stat · STAT · 5 metrics"] --> P
+    I["/proc/PID/io · IO · 7 metrics"] --> C
+    F["/proc/PID/fd · FD · 1 metric"] --> C
+    C --> N["Normalize valid metrics and recheck identity"]
+    N --> E["Prometheus encoder"]
+    E --> O{"Exactly one active output"}
+    O -->|"http-push"| H["POST to backend"]
+    O -->|"http-pull"| R["Reply to scraper"]
+    O -->|"stdout"| W["Write to standard output"]
 ```
 
-Official binaries include all collectors, both outputs and DNS support, with INFO logging enabled. No compiler or additional runtime libraries are required.
+## Quick start from source
 
-### Build from Source
+On Linux with GCC, libc development headers, GNU Make, and Git:
 
-To build MicroAgent yourself, you need:
-
-- Linux (AMD64, ARM64 or ARMv7)
-- GCC and libc development headers
-- GNU Make
-- Git (when cloning the repository)
-
-Clone the repository and build the 0.1.0 release:
-
-```bash
-git clone https://github.com/dandidev/microagent.git
+```sh
+git clone --branch v0.2.0 https://github.com/dandidev/microagent.git
 cd microagent
-git checkout v0.1.0
 make
-```
-
-Verify the build:
-
-```bash
-./microagent --version
-```
-
-The default build includes all collectors, both outputs and DNS support, with INFO logging enabled. To create a customized build, pass the desired build options to Make. For example, to build without HTTP or DNS support:
-
-```bash
-make WITH_OUTPUT_HTTP=0 WITH_DNS=0
-```
-
-See [Build Configuration](#build-configuration) for all available options. To build a Docker image from source, see [Docker Support](#docker-support).
-
-### Run
-
-Monitor MicroAgent itself using the default configuration:
-
-```bash
-./microagent
-```
-
-Monitor a specific process with a custom configuration:
-
-```bash
-./microagent --pid 1234 --interval 1000 --target-host 127.0.0.1 --target-port 8428
-```
-
-Write metrics directly to standard output without a metrics backend:
-
-```bash
 ./microagent --output stdout
 ```
 
-### Docker
+This monitors MicroAgent itself and prints a sample once per second. Stop with Ctrl+C. To push to a compatible backend listening on localhost:
 
-Official Docker images are available from GitHub Container Registry (GHCR) for AMD64, ARM64 and ARMv7.
-
-Run MicroAgent using Docker:
-
-```bash
-docker run --rm --network host \
-    -e MICROAGENT_SERVICE=myapp \
-    -e MICROAGENT_TARGET_HOST=127.0.0.1 \
-    ghcr.io/dandidev/microagent:0.1.0
+```sh
+./microagent --output http-push --target-host 127.0.0.1 --target-port 8428
 ```
 
-To start a complete monitoring environment with a demo application and VictoriaMetrics, build the local MicroAgent image from the repository root and start the Compose example:
+For Pull, install GNU libmicrohttpd 1.x development headers and `pkg-config`, then build and start the listener:
 
-```bash
-docker build -t dandidev/microagent:latest .
-cd examples/standalone
-docker compose up
+```sh
+make WITH_OUTPUT_HTTP_PULL=1
+./microagent --output http-pull
 ```
 
-Open the VictoriaMetrics UI at http://localhost:8428/vmui/.
+From another terminal, run `curl http://127.0.0.1:9469/metrics`. Read the [Pull deployment policy](docs/usage.md#http-pull-deployment) before exposing the listener beyond trusted scrapers.
 
-## Configuration
 
-MicroAgent can be configured through command-line arguments and environment variables.
+## Download
 
-Configuration is loaded once at startup, in the following order:
+MicroAgent v0.2.0 is available in two release profiles:
 
-1. Default values
-2. Environment variables
-3. Command-line arguments
-
-Each configuration level overrides the previous one.
-
-Invalid configuration values cause MicroAgent to exit at startup, even if a higher-priority configuration would override them.
-
-### Runtime Options
-
-| Argument | Environment variable | Default | Description |
-| --- | --- | --- | --- |
-| `--pid` | `MICROAGENT_PID` | Own PID | Process ID to monitor |
-| `--process` | `MICROAGENT_PROCESS` | Unset | Process name to monitor |
-| `--service` | `MICROAGENT_SERVICE` | Unset | Logical service name |
-| `--instance` | `MICROAGENT_INSTANCE` | Unset | Service instance identifier |
-| `--hostname` | `MICROAGENT_HOSTNAME` | System hostname | Metric source hostname |
-| `--interval` | `MICROAGENT_INTERVAL` | `1000` | Collection interval in milliseconds |
-| `--output` | `MICROAGENT_OUTPUT` | `http` or `stdout` (see below) | Output selection (`http` or `stdout`) |
-| `--target-host` | `MICROAGENT_TARGET_HOST` | `127.0.0.1` | Metric destination IPv4 address or hostname (hostname requires DNS support) |
-| `--target-port` | `MICROAGENT_TARGET_PORT` | `8428` | Metric destination port |
-| `--target-path` | `MICROAGENT_TARGET_PATH` | `/api/v1/import/prometheus` | HTTP request path |
-
-PID and process name are mutually exclusive within the same configuration level.
-
-If neither is specified, MicroAgent monitors itself.
-
-Service and instance are optional metric labels and do not affect process selection.
-
-### General Options
-
-```bash
-./microagent --help
-./microagent --version
-```
-
-Both options must be used on their own and exit without starting monitoring. Help displays the outputs available in the current build.
-
-### Output Selection
-
-MicroAgent supports one active output at a time. Both outputs use the same Prometheus text format.
-
-| Output | Description |
-| --- | --- |
-| `http` | Sends metrics to an HTTP endpoint using POST requests. |
-| `stdout` | Writes metrics directly to standard output without requiring a network connection or metrics backend. |
-
-HTTP is the default output when enabled. If HTTP is disabled and STDOUT is enabled, STDOUT becomes the default. Selecting an output that is not included in the build is rejected.
-
-The target host, port and path options are used only by the HTTP output. Configuration values are still validated according to the configuration rules above.
-
-STDOUT keeps metric data separate from operational logs, which are written to `stderr`.
-
-```bash
-./microagent --output stdout
-./microagent --output stdout > metrics.txt
-```
-
-STDOUT writes use non-blocking I/O with `poll()` when the output is temporarily not writable. A slow reader can delay metric collection. SIGINT and SIGTERM allow shutdown while waiting for a full pipe, but a partially written sample may remain in the output stream.
-
-### Process Selection
-
-PID-based monitoring targets a specific process instance and stops when the process terminates.
-
-Name-based monitoring uses the Linux process name (`comm`) and automatically discovers the process again after termination.
-
-During discovery, MicroAgent waits until exactly one matching process is available.
-
-Linux process names are limited to 15 bytes, excluding the terminating null byte.
-
-### Command-Line Examples
-
-Monitor a specific process:
-
-```bash
-./microagent --pid 1234
-```
-
-Monitor a process by name and assign a service identity:
-
-```bash
-./microagent --process myapp --service payment
-```
-
-### Environment Variable Examples
-
-```bash
-MICROAGENT_PROCESS=myapp \
-MICROAGENT_SERVICE=payment \
-MICROAGENT_INSTANCE=payment-01 \
-MICROAGENT_TARGET_HOST=192.168.1.100 \
-./microagent
-```
-
-Each MicroAgent process has its own environment, allowing multiple instances to run independently on the same host.
-
-Environment-based configuration can be supplied through systemd, Docker, Docker Compose and Kubernetes without additional MicroAgent configuration files.
-
-### Metric Identity
-
-Metrics include the following labels:
-
-- `host`: Metric source hostname.
-- `process`: Monitored process name.
-- `pid`: Current process ID.
-- `service`: Logical service name (optional).
-- `instance`: Service instance identifier (optional).
-
-The target host, port and path define the metric destination and are independent of the metric source identity.
-
-## Build Configuration
-
-### Collectors
-
-All collectors are enabled by default.
-
-Individual collectors can be disabled at compile time using their corresponding `WITH_*` build options.
-
-**Examples:**
-
-```bash
-# Build with all collectors
-make
-# Disable the IO collector
-make WITH_IO=0
-# Disable multiple collectors
-make WITH_IO=0 WITH_FD=0
-```
-
-Disabled collectors are completely excluded from the binary.
-
-See the collector documentation below for available build options.
-
-### Outputs
-
-Both outputs are enabled by default and can be disabled independently at compile time.
-
-| Build option | Default | Description |
+| Profile | Included outputs | Default output |
 | --- | --- | --- |
-| `WITH_OUTPUT_HTTP` | `1` | Enable HTTP output |
-| `WITH_OUTPUT_STDOUT` | `1` | Enable STDOUT output |
+| `http-push` | HTTP Push, STDOUT | HTTP Push |
+| `http-pull` | HTTP Pull, STDOUT | HTTP Pull |
 
-**Examples:**
+Both profiles include all 33 metrics and are available for
+Linux AMD64, ARM64, and ARMv7.
 
-```bash
-# Build with both outputs
-make
-# Build with HTTP output only
-make WITH_OUTPUT_STDOUT=0
-# Build with STDOUT output only
-make WITH_OUTPUT_HTTP=0
+Download the statically linked Linux archives from the
+[v0.2.0 release](https://github.com/dandidev/microagent/releases/tag/v0.2.0).
+
+### Container images
+
+HTTP Push:
+
+```sh
+docker pull ghcr.io/dandidev/microagent:0.2.0-http-push
 ```
 
-Disabled outputs are excluded from the binary. Monitoring requires at least one enabled output.
+HTTP Pull:
 
-### Logging
-
-The logging level is selected at compile time using the `LOG_LEVEL` build option.
-
-| Log level | Enabled levels |
-| --- | --- |
-| `ERROR` | ERROR |
-| `WARN` | ERROR, WARN |
-| `INFO` (default) | ERROR, WARN, INFO |
-| `DEBUG` | ERROR, WARN, INFO, DEBUG |
-
-**Examples:**
-
-```bash
-# Build with the default logging level
-make
-# Build with warnings and errors only
-make LOG_LEVEL=WARN
-# Build with detailed debug logging
-make LOG_LEVEL=DEBUG
-# Combine collector and logging options
-make WITH_IO=0 LOG_LEVEL=WARN
+```sh
+docker pull ghcr.io/dandidev/microagent:0.2.0-http-pull
 ```
 
-Disabled logging levels are excluded at compile time, including their log messages and function calls.
+Select the release profile explicitly. No unqualified `0.2.0`
+image tag is provided.
 
-ERROR logging is always enabled.
+The existing [v0.1.0 release](https://github.com/dandidev/microagent/releases/tag/v0.1.0)
+and its container images remain available. The `latest` image
+continues to reference v0.1.0.
 
-All log messages are written to `stderr`, keeping operational logs separate from metric data.
+See the [build and packaging reference](docs/build.md) and
+[migration guide](docs/usage.md#migration-from-v010).
 
-DEBUG logging includes HTTP requests, metric payloads and HTTP response headers.
+## Benchmarks
 
-### DNS Support
+The v0.2.0 execution efficiency benchmark covers seven output
+combinations in both dynamic and static builds.
 
-DNS resolution for HTTP output is enabled by default and can be disabled at compile time using the `WITH_DNS` build option.
+All 192 measurement trials passed validation.
 
-**Examples:**
+| Static build | Executable size |
+| --- | ---: |
+| STDOUT only | 71,976 bytes |
+| HTTP Push + STDOUT | 100,648 bytes |
+| HTTP Pull + STDOUT | 215,352 bytes |
+| All outputs | 239,928 bytes |
 
-```bash
-# Build with DNS support
-make
-# Build without DNS support
-make WITH_DNS=0
-```
+See the [v0.2.0 benchmark results](benchmarks/release-0.2.0/)
+and [benchmark methodology](docs/benchmarks.md).
 
-When DNS support is enabled, the target host can be specified as an IPv4 address or a hostname.
+## Reference
 
-Hostnames are resolved at startup and when reconnecting. Failed resolution attempts are retried during subsequent transmission attempts.
+- [Usage, configuration, deployment, and migration from v0.1.0](docs/usage.md)
+- [Build profiles, Docker, and dependencies](docs/build.md)
+- [Metric and label reference](docs/metrics.md)
+- [Architecture and process sampling](docs/architecture.md)
+- [Compose examples](docs/usage.md#integration-examples) and [Telegraf gateway](examples/telegraf/README.md)
+- [Release validation](docs/release-validation.md), [benchmark reproduction](docs/benchmarks.md), and [changelog](CHANGELOG.md)
 
-Numeric IPv4 addresses do not require name resolution.
-
-No name resolution is performed while an active connection is maintained.
-
-When DNS support is disabled, only numeric IPv4 addresses are accepted.
-
-DNS resolution uses libc and requires no additional library dependencies.
-
-## Docker Support
-
-MicroAgent provides a minimal Docker image based on `scratch`.
-
-The binary is statically linked against musl libc using a multi-stage build. The final image contains only the executable, without a shell, package manager or additional runtime libraries.
-
-### Published Images
-
-```bash
-docker pull ghcr.io/dandidev/microagent:0.1.0
-```
-
-The `latest` tag is also available. Use a versioned tag for reproducible deployments. Docker selects the image for the host architecture automatically.
-
-### Build
-
-```bash
-docker build -t dandidev/microagent:latest .
-```
-
-All compile-time configuration options are available as Docker build arguments.
-
-Build an image with STDOUT output only:
-
-```bash
-docker build \
-    --build-arg WITH_OUTPUT_HTTP=0 \
-    --build-arg WITH_OUTPUT_STDOUT=1 \
-    -t dandidev/microagent:stdout .
-```
-
-Build an image with HTTP output only:
-
-```bash
-docker build \
-    --build-arg WITH_OUTPUT_HTTP=1 \
-    --build-arg WITH_OUTPUT_STDOUT=0 \
-    -t dandidev/microagent:http .
-```
-
-### Run
-
-```bash
-docker run --rm --network host ghcr.io/dandidev/microagent:0.1.0
-```
-
-Both IP-based and hostname-based HTTP targets are supported when DNS support is enabled.
-
-Run the default image with STDOUT output and no network access:
-
-```bash
-docker run --rm --network none ghcr.io/dandidev/microagent:0.1.0 --output stdout
-```
-
-Run the STDOUT-only image using its default output:
-
-```bash
-docker run --rm --network none dandidev/microagent:stdout
-```
-
-### Demo Application
-
-A standalone demo application is available in `examples/demo/` for testing and demonstrating MicroAgent collectors.
-
-It generates repeating patterns of CPU usage, memory allocation, thread activity, file descriptors and file I/O within a single process.
-
-The demo also provides a minimal scratch-based Docker image.
-
-```bash
-docker build -t dandidev/microagent-demo:latest examples/demo/
-```
-
-```bash
-docker run --rm dandidev/microagent-demo:latest
-```
-
-### Docker Compose Examples
-
-The following Docker Compose examples are available:
-
-| Example | Description |
-|---|---|
-| `examples/sidecar/` | Application and MicroAgent with an existing metrics backend. |
-| `examples/standalone/` | Complete monitoring environment with VictoriaMetrics. |
-| `examples/multiple/` | Multiple independently monitored applications with a shared metrics backend. |
-| `examples/telegraf/` | Push-to-pull monitoring through a minimal Telegraf gateway. |
-
-### Process Isolation
-
-MicroAgent shares the PID namespace of the monitored application using `pid: service:<application>`.
-
-Each application can be monitored independently without exposing the host PID namespace or requiring privileged mode in the provided examples.
-
-### Container Lifecycle
-
-When PID 1 terminates, Linux terminates all remaining processes within its PID namespace, including MicroAgent.
-
-In this case, both the application and its MicroAgent container must be started again.
-
-MicroAgent can be restarted independently without interrupting the monitored application.
-
-### Connection Recovery
-
-When using HTTP output, MicroAgent automatically reconnects when the metrics backend becomes available again. No manual agent restart is required.
-
-## Collector Documentation
-
-MicroAgent collects process metrics directly from the Linux `/proc` filesystem.
-
-### `WITH_STATUS`
-
-Collects process memory usage, thread count, file descriptor table capacity and context switch counters.
-
-- Data source: `/proc/[pid]/status`
-- Metrics: 20
-- Documentation: [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)
-
-### `WITH_STAT`
-
-Collects CPU time, minor and major page faults, and process start time relative to system boot.
-
-- Data source: `/proc/[pid]/stat`
-- Metrics: 5
-- Documentation: [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
-
-### `WITH_IO`
-
-Collects process I/O statistics, including transferred bytes, read and write system calls, storage I/O and cancelled writes.
-
-- Data source: `/proc/[pid]/io`
-- Metrics: 7
-- Documentation: [proc_pid_io(5)](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html)
-
-### `WITH_FD`
-
-Collects the number of open file descriptors, including files, sockets and pipes.
-
-- Data source: `/proc/[pid]/fd`
-- Metrics: 1
-- Documentation: [proc_pid_fd(5)](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)
-
-### Linux Kernel Reference
-
-For more information about the underlying data sources, see the official [Linux Kernel `/proc` Filesystem Documentation](https://www.kernel.org/doc/html/latest/filesystems/proc.html).
-
-Metric availability may depend on the Linux kernel version, kernel configuration and process access permissions.
-
-## Development Status
-
-MicroAgent 0.1.0 is the first public release. The project is under active development. The main goals are simplicity, minimal resource usage, and minimal dependencies.
-
-AMD64 has been tested natively on Linux. ARM64 and ARMv7 builds have passed functional smoke tests under QEMU; native ARM hardware validation is still pending.
-
-This is an early release. Evaluate MicroAgent in your target environment before using it in production.
-
-## License
-
-MicroAgent is licensed under the GNU General Public License v3.0.
-
-See the [LICENSE](LICENSE) file for details.
+MicroAgent is licensed under the [GNU General Public License v3.0](LICENSE).

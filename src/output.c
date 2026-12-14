@@ -2,17 +2,25 @@
 
 #include <string.h>
 
-#if WITH_OUTPUT_HTTP
-#include "output_http.h"
+#if WITH_OUTPUT_HTTP_PUSH
+#include "output_http_push.h"
 #endif
 
 #if WITH_OUTPUT_STDOUT
 #include "output_stdout.h"
 #endif
 
+#if WITH_OUTPUT_HTTP_PULL
+#include "output_http_pull.h"
+#endif
+
+// The first compiled output is the default.
 static const output_t *const outputs[] = {
-#if WITH_OUTPUT_HTTP
-    &output_http,
+#if WITH_OUTPUT_HTTP_PUSH
+    &output_http_push,
+#endif
+#if WITH_OUTPUT_HTTP_PULL
+    &output_http_pull,
 #endif
 #if WITH_OUTPUT_STDOUT
     &output_stdout,
@@ -20,7 +28,13 @@ static const output_t *const outputs[] = {
     NULL
 };
 
-const output_t *output = NULL;
+const output_t *const *output_enabled(void) {
+    return outputs;
+}
+
+const output_t *output_default(void) {
+    return outputs[0];
+}
 
 const output_t *output_find(const char *name) {
     if (name == NULL) {
@@ -34,16 +48,4 @@ const output_t *output_find(const char *name) {
     }
 
     return NULL;
-}
-
-int output_select(const char *name) {
-    const output_t *selected = output_find(name);
-
-    if (selected == NULL) {
-        return -1;
-    }
-
-    output = selected;
-
-    return 0;
 }

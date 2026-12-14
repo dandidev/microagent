@@ -35,38 +35,82 @@ jobs:
         run: |
           mkdir -p dist
 
-          for arch in amd64 arm64 armv7; do
-            platform="linux/$arch"
-
-            if [ "$arch" = "armv7" ]; then
-              platform="linux/arm/v7"
+          for profile in http-push http-pull; do
+            push=1
+            pull=0
+            if [ "$profile" = http-pull ]; then
+              push=0
+              pull=1
             fi
 
-            docker buildx build \
-              --platform "$platform" \
-              --load \
-              -t "microagent-release:$arch" .
+            for arch in amd64 arm64 armv7; do
+              platform="linux/$arch"
 
-            test "$(docker run --rm --platform "$platform" \
-              "microagent-release:$arch" --version)" \
-              = "MicroAgent $VERSION"
+              if [ "$arch" = "armv7" ]; then
+                platform="linux/arm/v7"
+              fi
 
-            container=$(docker create --platform "$platform" \
-              "microagent-release:$arch")
+              docker buildx build \
+                --platform "$platform" \
+                --load \
+                --build-arg "VERSION=$VERSION" \
+                --build-arg "WITH_OUTPUT_HTTP_PUSH=$push" \
+                --build-arg "WITH_OUTPUT_HTTP_PULL=$pull" \
+                --build-arg "WITH_DNS=$push" \
+                -t "microagent-release:$arch" .
 
-            package="microagent-${VERSION}-linux-${arch}"
+              test "$(docker run --rm --platform "$platform" \
+                "microagent-release:$arch" --version)" \
+                = "MicroAgent $VERSION"
 
-            mkdir -p "$package"
+              docker run --rm --platform "$platform" "microagent-release:$arch" --help |
+                grep -F "Output: $profile, stdout (default: $profile)"
 
-            docker cp "$container:/microagent" "$package/microagent"
-            docker rm "$container"
+              container=$(docker create --platform "$platform" \
+                "microagent-release:$arch")
 
-            chmod +x "$package/microagent"
-            cp LICENSE "$package/"
+              package="microagent-${VERSION}-linux-${arch}-${profile}"
 
-            tar -czf "dist/$package.tar.gz" "$package"
-            rm -r "$package"
+              mkdir -p "$package"
+
+              docker cp "$container:/microagent" "$package/microagent"
+              docker cp "$container:/licenses" "$package/licenses"
+              docker rm "$container"
+
+              chmod +x "$package/microagent"
+              cp LICENSE "$package/"
+
+              tar -czf "dist/$package.tar.gz" "$package"
+              rm -r "$package"
+            done
           done
+
+      - name: Package corresponding source
+        shell: bash
+        run: |
+          work=$(mktemp -d)
+          bundle="microagent-${VERSION}-corresponding-source"
+          git archive --prefix="$bundle/" HEAD | tar -xf - -C "$work"
+          mkdir "$work/$bundle/dependencies"
+          (
+            cd "$work/$bundle/dependencies"
+            gnu=https://ftp.gnu.org/gnu
+            mhd=libmicrohttpd-1.0.11.tar.gz
+            curl -fsSLO "$gnu/libmicrohttpd/$mhd"
+            curl -fsSLO "$gnu/libmicrohttpd/$mhd.sig"
+            curl -fsSLo "$work/gnu-keyring.gpg" "$gnu/gnu-keyring.gpg"
+            gpgv --keyring "$work/gnu-keyring.gpg" --status-fd 1 "$mhd.sig" "$mhd" |
+              grep '^\[GNUPG:\] VALIDSIG D8423BCB326C7907033929C7939E6BE1E29FC3CC '
+            echo "f227a044b75688e449b58ddedf0582255cc562899ff69f173a8ef76439744b4e  $mhd" | sha256sum -c
+            curl -fsSLO https://distfiles.alpinelinux.org/distfiles/v3.23/musl-1.2.5.tar.gz
+            echo 'a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl-1.2.5.tar.gz' | sha256sum -c
+            aports=fd05fc094264bce4fb76efc6c7f61ba4abfcb609
+            curl -fsSLo "$work/aports.tar.gz" "https://codeload.github.com/alpinelinux/aports/tar.gz/$aports"
+            echo "31a5f7d33540a445e4d30c9b9e9d0a5e2559c2f6e8e4c6b288bba42cf0d27de7  $work/aports.tar.gz" | sha256sum -c
+            mkdir alpine-musl
+            tar -xzf "$work/aports.tar.gz" --strip-components=3 -C alpine-musl "aports-$aports/main/musl"
+          )
+          tar -czf "dist/$bundle.tar.gz" -C "$work" "$bundle"
 
       - name: Generate checksums
         run: |
@@ -80,19 +124,41 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io \
             -u "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build and publish Docker images
+      - name: Build and publish http-push images
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ env.VERSION }}
-            ${{ env.IMAGE }}:latest
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            WITH_OUTPUT_HTTP_PUSH=1
+            WITH_OUTPUT_HTTP_PULL=0
+            WITH_DNS=1
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}-http-push
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+
+      - name: Build and publish http-pull images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            WITH_OUTPUT_HTTP_PUSH=0
+            WITH_OUTPUT_HTTP_PULL=1
+            WITH_DNS=0
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}-http-pull
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
 
       - name: Publish GitHub Release
         env:

@@ -1,77 +1,15 @@
 #include "config.h"
 #include "output.h"
 
-#include <unistd.h>
-#include <string.h>
-#include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
-#if WITH_OUTPUT_HTTP && !WITH_DNS
-#include <arpa/inet.h>
-#endif
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
-void config_print_version(void) {
-    printf("MicroAgent %s\n", MICROAGENT_VERSION);
-}
-
-void config_print_help(void) {
-    printf(
-        "Usage: microagent [OPTIONS]\n"
-        "\n"
-        "Process selection:\n"
-        "  --pid <pid>              Monitor a process by PID\n"
-        "  --process <name>         Monitor a process by name\n"
-        "\n"
-        "Metric labels:\n"
-        "  --hostname <name>        Override the hostname\n"
-        "  --service <name>         Set the service name\n"
-        "  --instance <name>        Set the instance name\n"
-        "\n"
-        "Collection:\n"
-        "  --interval <ms>          Collection interval (default: 1000)\n"
-        "\n"
-        "Output:\n"
-        #if WITH_OUTPUT_HTTP && WITH_OUTPUT_STDOUT
-        "  --output <name>          Output: http, stdout (default: http)\n"
-        #elif WITH_OUTPUT_HTTP
-        "  --output <name>          Output: http\n"
-        #elif WITH_OUTPUT_STDOUT
-        "  --output <name>          Output: stdout\n"
-        #else
-        "  No outputs enabled\n"
-        #endif
-        #if WITH_OUTPUT_HTTP
-        "  --target-host <host>     Target host (default: 127.0.0.1)\n"
-        "  --target-port <port>     Target port (default: 8428)\n"
-        "  --target-path <path>     Target path (default: /api/v1/import/prometheus)\n"
-        #endif
-        "\n"
-        "General:\n"
-        "  --help                   Show this help and exit\n"
-        "  --version                Show version and exit\n"
-        "\n"
-        "Environment variables:\n"
-        "  MICROAGENT_PID           --pid\n"
-        "  MICROAGENT_PROCESS       --process\n"
-        "  MICROAGENT_HOSTNAME      --hostname\n"
-        "  MICROAGENT_SERVICE       --service\n"
-        "  MICROAGENT_INSTANCE      --instance\n"
-        "  MICROAGENT_INTERVAL      --interval\n"
-        "  MICROAGENT_OUTPUT        --output\n"
-        "  MICROAGENT_TARGET_HOST   --target-host\n"
-        "  MICROAGENT_TARGET_PORT   --target-port\n"
-        "  MICROAGENT_TARGET_PATH   --target-path\n"
-        "\n"
-        "PID and process name cannot be set together in the same configuration layer.\n"
-        "Without process selection, MicroAgent monitors itself.\n"
-        "Command-line options override valid environment settings.\n"
-        "Invalid environment settings are rejected.\n"
-    );
-}
-
-static int parse_number(const char *value, uint64_t max, uint64_t *result) {
+int config_parse_number(const char *value, uint64_t max, uint64_t *result) {
     if (value == NULL || value[0] == '\0') {
         return -1;
     }
@@ -90,7 +28,7 @@ static int parse_number(const char *value, uint64_t max, uint64_t *result) {
     return 0;
 }
 
-static int parse_string(const char *value, char *buffer, size_t capacity) {
+int config_parse_string(const char *value, char *buffer, size_t capacity) {
     if (value == NULL) {
         return -1;
     }
@@ -109,7 +47,7 @@ static int parse_string(const char *value, char *buffer, size_t capacity) {
 static int config_set_pid(config_t *config, const char *value) {
     uint64_t number;
 
-    if (parse_number(value, INT_MAX, &number) != 0) {
+    if (config_parse_number(value, INT_MAX, &number) != 0) {
         return -1;
     }
 
@@ -120,7 +58,7 @@ static int config_set_pid(config_t *config, const char *value) {
 }
 
 static int config_set_process(config_t *config, const char *value) {
-    if (parse_string(value, config->process, sizeof(config->process)) != 0) {
+    if (config_parse_string(value, config->process, sizeof(config->process)) != 0) {
         return -1;
     }
 
@@ -132,7 +70,7 @@ static int config_set_process(config_t *config, const char *value) {
 static int config_set_interval(config_t *config, const char *value) {
     uint64_t number;
 
-    if (parse_number(value, UINT32_MAX, &number) != 0) {
+    if (config_parse_number(value, UINT32_MAX, &number) != 0) {
         return -1;
     }
 
@@ -141,62 +79,140 @@ static int config_set_interval(config_t *config, const char *value) {
     return 0;
 }
 
-static int config_set_target_host(config_t *config, const char *value) {
-    if (value == NULL) {
+static int config_set_output(config_t *config, const char *value) {
+    const output_t *selected = output_find(value);
+    if (selected == NULL) {
         return -1;
     }
 
-    // Reject whitespace and control characters
-    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
-        if (*p <= 32 || *p == 127) {
-            return -1;
-        }
-    }
-
-    #if WITH_OUTPUT_HTTP && !WITH_DNS
-        // Require a numeric IPv4 address without DNS support
-        struct in_addr address;
-
-        if (inet_pton(AF_INET, value, &address) != 1) {
-            return -1;
-        }
-    #endif
-
-    return parse_string(value, config->target_host, sizeof(config->target_host));
-}
-
-static int config_set_target_port(config_t *config, const char *value) {
-    uint64_t number;
-
-    if (parse_number(value, UINT16_MAX, &number) != 0) {
-        return -1;
-    }
-
-    config->target_port = (uint16_t)number;
-
+    config->output = selected;
     return 0;
 }
 
-static int config_set_target_path(config_t *config, const char *value) {
-    if (value == NULL || value[0] != '/') {
-        return -1;
-    }
-
-    for (const unsigned char *p = (const unsigned char *)value; *p != '\0'; p++) {
-        if (*p <= 32 || *p == 127 || *p == '#') {
-            return -1;
-        }
-    }
-
-    return parse_string(value, config->target_path, sizeof(config->target_path));
+static int config_set_hostname(config_t *config, const char *value) {
+    return config_parse_string(value, config->hostname, sizeof(config->hostname));
 }
 
-static int config_set_output(config_t *config, const char *value) {
-    if (output_find(value) == NULL) {
-        return -1;
+static int config_set_service(config_t *config, const char *value) {
+    return config_parse_string(value, config->service, sizeof(config->service));
+}
+
+static int config_set_instance(config_t *config, const char *value) {
+    return config_parse_string(value, config->instance, sizeof(config->instance));
+}
+
+static const config_option_t common_options[] = {
+    {"--pid", "MICROAGENT_PID", "pid", "Monitor a process by PID", NULL, config_set_pid},
+    {"--process", "MICROAGENT_PROCESS", "name", "Monitor a process by name", NULL, config_set_process},
+    {"--hostname", "MICROAGENT_HOSTNAME", "name", "Override the hostname", NULL, config_set_hostname},
+    {"--service", "MICROAGENT_SERVICE", "name", "Set the service name", NULL, config_set_service},
+    {"--instance", "MICROAGENT_INSTANCE", "name", "Set the instance name", NULL, config_set_instance},
+    {"--interval", "MICROAGENT_INTERVAL", "ms", "Collection interval", "1000", config_set_interval},
+    {"--output", "MICROAGENT_OUTPUT", "name", "Output:", NULL, config_set_output},
+    {0}
+};
+
+typedef struct {
+    const config_option_t *option;
+    const output_t *const *output;
+} option_cursor_t;
+
+static option_cursor_t options_begin(void) {
+    return (option_cursor_t){common_options, output_enabled()};
+}
+
+static const config_option_t *options_next(option_cursor_t *cursor) {
+    while (cursor->option == NULL || cursor->option->cli == NULL) {
+        if (*cursor->output == NULL) {
+            return NULL;
+        }
+        cursor->option = (*cursor->output++)->options;
     }
 
-    return parse_string(value, config->output, sizeof(config->output));
+    return cursor->option++;
+}
+
+typedef enum {
+    PROCESS_SELECTION_NONE,
+    PROCESS_SELECTION_PID,
+    PROCESS_SELECTION_NAME
+} process_selection_t;
+
+static int apply_option(config_t *config, const config_option_t *option, const char *value,
+                        process_selection_t *selection) {
+    process_selection_t kind = PROCESS_SELECTION_NONE;
+    if (option->set == config_set_pid) {
+        kind = PROCESS_SELECTION_PID;
+    } else if (option->set == config_set_process) {
+        kind = PROCESS_SELECTION_NAME;
+    }
+
+    if (kind != PROCESS_SELECTION_NONE) {
+        if (*selection != PROCESS_SELECTION_NONE && *selection != kind) {
+            return -1;
+        }
+        *selection = kind;
+    }
+    return option->set(config, value);
+}
+
+void config_print_version(void) {
+    printf("MicroAgent %s\n", MICROAGENT_VERSION);
+}
+
+static void print_help_option(const char *cli, const char *argument, const char *description) {
+    int width = printf("  %s", cli);
+    if (argument != NULL) {
+        width += printf(" <%s>", argument);
+    }
+    printf("%*s%s", width < 27 ? 27 - width : 1, "", description);
+}
+
+void config_print_help(void) {
+    puts("Usage: microagent [OPTIONS]\n\nOptions:");
+
+    option_cursor_t cursor = options_begin();
+    const config_option_t *option;
+    while ((option = options_next(&cursor)) != NULL) {
+        bool is_output = option->set == config_set_output;
+        const output_t *default_output = is_output ? output_default() : NULL;
+        if (is_output && default_output == NULL) {
+            puts("  No outputs enabled");
+            continue;
+        }
+
+        print_help_option(option->cli, option->argument, option->description);
+        const char *default_value = option->default_value;
+        if (is_output) {
+            const output_t *const *outputs = output_enabled();
+            const char *separator = " ";
+            for (; *outputs != NULL; outputs++) {
+                printf("%s%s", separator, (*outputs)->name);
+                separator = ", ";
+            }
+            default_value = default_output->name;
+        }
+        if (default_value != NULL) {
+            printf(" (default: %s)", default_value);
+        }
+        putchar('\n');
+    }
+
+    puts("\nGeneral:");
+    print_help_option("--help", NULL, "Show this help and exit");
+    putchar('\n');
+    print_help_option("--version", NULL, "Show version and exit");
+    puts("\n\nEnvironment variables:");
+
+    cursor = options_begin();
+    while ((option = options_next(&cursor)) != NULL) {
+        printf("  %-26s %s\n", option->environment, option->cli);
+    }
+
+    puts("\nPID and process name cannot be set together in the same configuration layer.\n"
+         "Without process selection, MicroAgent monitors itself.\n"
+         "Command-line options override valid environment settings.\n"
+         "Invalid environment settings are rejected.");
 }
 
 int config_init(config_t *config) {
@@ -204,26 +220,21 @@ int config_init(config_t *config) {
         return -1;
     }
 
-    *config = (config_t){0};
+    *config = (config_t){.pid = getpid(), .output = output_default()};
 
-    config->pid = getpid();
-    config->interval_ms = 1000;
-    config->target_port = 8428;
-
-    #if WITH_OUTPUT_HTTP
-        strcpy(config->output, "http");
-    #elif WITH_OUTPUT_STDOUT
-        strcpy(config->output, "stdout");
-    #endif
-    strcpy(config->target_host, "127.0.0.1");
-    strcpy(config->target_path, "/api/v1/import/prometheus");
+    option_cursor_t cursor = options_begin();
+    const config_option_t *option;
+    while ((option = options_next(&cursor)) != NULL) {
+        if (option->default_value != NULL && option->set(config, option->default_value) != 0) {
+            return -1;
+        }
+    }
 
     if (gethostname(config->hostname, sizeof(config->hostname)) != 0) {
         return -1;
     }
 
     config->hostname[sizeof(config->hostname) - 1] = '\0';
-
     return 0;
 }
 
@@ -232,69 +243,14 @@ int config_load_env(config_t *config) {
         return -1;
     }
 
-    const char *pid = getenv("MICROAGENT_PID");
-    const char *process = getenv("MICROAGENT_PROCESS");
-
-    if (pid != NULL && process != NULL) {
-        return -1;
-    }
-
-    if (pid != NULL && config_set_pid(config, pid) != 0) {
-        return -1;
-    }
-
-    if (process != NULL && config_set_process(config, process) != 0) {
-        return -1;
-    }
-
-    const char *value;
-
-    value = getenv("MICROAGENT_SERVICE");
-
-    if (value != NULL && parse_string(value, config->service, sizeof(config->service)) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_INSTANCE");
-
-    if (value != NULL && parse_string(value, config->instance, sizeof(config->instance)) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_HOSTNAME");
-
-    if (value != NULL && parse_string(value, config->hostname, sizeof(config->hostname)) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_INTERVAL");
-
-    if (value != NULL && config_set_interval(config, value) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_TARGET_HOST");
-
-    if (value != NULL && config_set_target_host(config, value) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_TARGET_PORT");
-
-    if (value != NULL && config_set_target_port(config, value) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_TARGET_PATH");
-
-    if (value != NULL && config_set_target_path(config, value) != 0) {
-        return -1;
-    }
-
-    value = getenv("MICROAGENT_OUTPUT");
-
-    if (value != NULL && config_set_output(config, value) != 0) {
-        return -1;
+    process_selection_t selection = PROCESS_SELECTION_NONE;
+    option_cursor_t cursor = options_begin();
+    const config_option_t *option;
+    while ((option = options_next(&cursor)) != NULL) {
+        const char *value = getenv(option->environment);
+        if (value != NULL && apply_option(config, option, value, &selection) != 0) {
+            return -1;
+        }
     }
 
     return 0;
@@ -305,73 +261,18 @@ int config_parse(config_t *config, int argc, char **argv) {
         return -1;
     }
 
-    bool pid_specified = false;
-    bool process_specified = false;
-
-    for (int i = 1; i < argc; i++) {
-        const char *argument = argv[i];
-
+    process_selection_t selection = PROCESS_SELECTION_NONE;
+    for (int i = 1; i < argc; i += 2) {
         if (i + 1 >= argc) {
             return -1;
         }
 
-        const char *value = argv[++i];
+        option_cursor_t cursor = options_begin();
+        const config_option_t *option;
+        while ((option = options_next(&cursor)) != NULL && strcmp(argv[i], option->cli) != 0) {
+        }
 
-        if (strcmp(argument, "--pid") == 0) {
-            if (process_specified || config_set_pid(config, value) != 0) {
-                return -1;
-            }
-
-            pid_specified = true;
-
-        } else if (strcmp(argument, "--process") == 0) {
-            if (pid_specified || config_set_process(config, value) != 0) {
-                return -1;
-            }
-
-            process_specified = true;
-
-        } else if (strcmp(argument, "--service") == 0) {
-            if (parse_string(value, config->service, sizeof(config->service)) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--instance") == 0) {
-            if (parse_string(value, config->instance, sizeof(config->instance)) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--hostname") == 0) {
-            if (parse_string(value, config->hostname, sizeof(config->hostname)) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--interval") == 0) {
-            if (config_set_interval(config, value) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--target-host") == 0) {
-            if (config_set_target_host(config, value) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--target-port") == 0) {
-            if (config_set_target_port(config, value) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--target-path") == 0) {
-            if (config_set_target_path(config, value) != 0) {
-                return -1;
-            }
-
-        } else if (strcmp(argument, "--output") == 0) {
-            if (config_set_output(config, value) != 0) {
-                return -1;
-            }
-
-        } else {
+        if (option == NULL || apply_option(config, option, argv[i + 1], &selection) != 0) {
             return -1;
         }
     }
