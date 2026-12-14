@@ -85,6 +85,9 @@ fi
 mkdir -p "$destination"
 
 report=$(mktemp --suffix=.md "$destination/execution_efficiency_$(date -u +%Y%m%dT%H%M%SZ)_XXXXXX")
+comparison=$(mktemp)
+final_report=
+trap 'rm -f -- "$comparison"; if [[ -n $final_report ]]; then rm -f -- "$final_report"; fi' EXIT
 
 
 # Count complete 33-metric collections for the selected process.
@@ -443,12 +446,24 @@ measure_http_push() (
 # Summarize valid trials only. Missing syscall types count as zero in valid trials.
 report_statistics() {
     local results=$1 repeats=$2
-    awk -F '\t' -v expected="$repeats" '
+    awk -F '\t' -v expected="$repeats" \
+        -v tool="$measurement" -v binary_name="$(basename "$binary")" \
+        -v output_mode="$mode" -v comparison="$comparison" '
+        function cell(m) { return (m in med ? med[m] : "Unavailable") }
+        function comparison_row(    row) {
+            row=sprintf("| %s | %s | %d/%d | %s |", binary_name, output_mode, count, expected, cell("collections"))
+            if (tool == "perf") {
+                row=row sprintf(" %s | %s | %s | %s | %s | %s | %s | %s |", cell("instructions:u"), cell("cycles:u"), cell("cache-misses:u"), cell("branches:u"), cell("branch-misses:u"), cell("IPC"), cell("Branch miss rate (%)"), cell("Cache MPKI"))
+            } else {
+                row=row sprintf(" %s |", cell("total"))
+            }
+            print tool "\t" row >> comparison
+        }
         { value[$2,$1]=$3; metric[$2]=1 }
         $2 == "collections" { valid[$1]=1; count++ }
         END {
             printf "Valid trials: %d / %d\n\n", count, expected
-            if (!count) { print "No valid measurements.\n"; exit }
+            if (!count) { print "No valid measurements.\n"; comparison_row(); exit }
             print "| Metric | Min | Median | Max |"
             print "| --- | ---: | ---: | ---: |"
             nm=0
@@ -468,8 +483,10 @@ report_statistics() {
                     a[j+1]=x
                 }
                 median=(k%2 ? a[(k+1)/2] : (a[k/2]+a[k/2+1])/2)
+                med[m]=sprintf("%.3f", median)
                 printf "| %s | %.3f | %.3f | %.3f |\n", m, a[1], median, a[k]
             }
+            comparison_row()
             print ""
         }
     ' "$results"
@@ -489,6 +506,38 @@ run_trials() (
     printf '##### Summary\n\n'
     report_statistics "$results" "$repeats"
 )
+
+# Display the same medians as the per-case summaries, without parsing Markdown.
+report_comparison() {
+    local tool
+    printf '## Comparison overview\n\n'
+    printf 'All values are medians of valid trials. Hardware event and syscall counts are per completed collection. See detailed summaries for minimum and maximum.\n\n'
+
+    for tool in "${measurements[@]}"; do
+        case "$tool" in
+            perf) printf '### Hardware counters\n\n' ;;
+            strace) printf '### System calls\n\n' ;;
+        esac
+
+        if ! grep -q "^$tool"$'\t' "$comparison"; then
+            printf 'No measurement cases available.\n\n'
+            continue
+        fi
+
+        case "$tool" in
+            perf)
+                printf '| Binary | Output | Valid trials | Collections | Instructions | Cycles | Cache misses | Branches | Branch misses | IPC | Branch miss rate (%%) | Cache MPKI |\n'
+                printf '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n'
+                ;;
+            strace)
+                printf '| Binary | Output | Valid trials | Collections | Syscalls |\n'
+                printf '| --- | --- | ---: | ---: | ---: |\n'
+                ;;
+        esac
+        awk -F '\t' -v tool="$tool" '$1 == tool {print $2}' "$comparison"
+        printf '\n'
+    done
+}
 
 # Generate the report.
 {
@@ -591,5 +640,16 @@ run_trials() (
         '- Hardware counter running ratios must be reported as 100 percent.'
 
 } > "$report"
+
+# Keep the detailed report readable during measurement, then insert the overview.
+# Write a separate file before replacing the completed report.
+final_report=$(mktemp "$destination/.execution_efficiency_XXXXXX")
+{
+    head -n 4 "$report"
+    report_comparison
+    tail -n +5 "$report"
+} > "$final_report"
+mv -- "$final_report" "$report"
+final_report=
 
 printf 'Report: %s\n' "$report"
