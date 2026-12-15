@@ -1,0 +1,64 @@
+services:
+  demo:
+    build: ../demo
+
+  microagent-push:
+    image: ghcr.io/dandidev/microagent:0.2.0-http-push
+    pid: "service:demo"
+    depends_on:
+      - demo
+      - victoriametrics
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_HOSTNAME: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: push
+      MICROAGENT_TARGET_HOST: victoriametrics
+      MICROAGENT_INTERVAL: "1000"
+
+  microagent-pull:
+    image: ghcr.io/dandidev/microagent:0.2.0-http-pull
+    pid: "service:demo"
+    depends_on:
+      - demo
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_HOSTNAME: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: pull
+      MICROAGENT_LISTEN_ADDRESS: "0.0.0.0"
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:${VM_VERSION:-latest}
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - metrics-data:/victoria-metrics-data
+      - ./scrape.yaml:/etc/victoriametrics/scrape.yaml:ro
+    command:
+      - -storageDataPath=/victoria-metrics-data
+      - -retentionPeriod=1
+      - -promscrape.config=/etc/victoriametrics/scrape.yaml
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-latest}
+    depends_on:
+      - victoriametrics
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./datasource.yaml:/etc/grafana/provisioning/datasources/microagent.yaml:ro
+      - ./dashboards.yaml:/etc/grafana/provisioning/dashboards/microagent.yaml:ro
+      - ../../dashboards/grafana:/var/lib/grafana/dashboards:ro
+
+volumes:
+  metrics-data:
+  grafana-data:
+
+# Custom bridge name to match local firewall zone rules.
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-trusted-mav
