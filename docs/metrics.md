@@ -71,3 +71,14 @@ Source: `/proc/PID/io`. Values are exported in the units reported by the kernel.
 Every sample has `host`, `process`, and `pid` labels, in that order. `host` is the configured source hostname, `process` is the monitored process name, and `pid` identifies the sampled instance. Configured `service` and `instance` labels follow in that order when present. Label values escape backslash, double quote, and newline. The same encoder produces the payload for all three outputs.
 
 Kernel references: [status fields](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html), [stat fields](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html), [I/O accounting](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html), and [descriptor directory](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html).
+
+## Memory accounting accuracy
+
+Linux procfs reports approximate memory accounting values.
+`VmRSS` and `VmHWM` may fluctuate, and the reported high-water
+mark is not guaranteed to be monotonically increasing.
+
+MicroAgent reports the kernel-provided values without smoothing
+or maintaining an artificial maximum.
+
+See [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html).
