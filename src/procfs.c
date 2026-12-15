@@ -1,8 +1,10 @@
 #include "procfs.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 
 int procfs_parse_u64(const char *text, procfs_format_t format, uint64_t *value) {
     if (text == NULL || value == NULL) {
@@ -101,6 +103,8 @@ int procfs_read_comm(pid_t pid, char *buffer, size_t capacity) {
     FILE *fp = fopen(path, "r");
 
     if (fp == NULL) {
+        int err = errno;
+        log_warn("Cannot open %s: %s (errno=%d)", path, strerror(err), err);
         return -1;
     }
 
@@ -139,14 +143,30 @@ int procfs_read_stat(pid_t pid, procfs_stat_t *stat) {
     FILE *fp = fopen(path, "r");
 
     if (fp == NULL) {
+        int err = errno;
+        log_warn("Cannot open %s: %s (errno=%d)", path, strerror(err), err);
         return -1;
     }
 
     size_t length = fread(buffer, 1, sizeof(buffer) - 1, fp);
-    int failed = ferror(fp) || !feof(fp);
+    int read_error = ferror(fp);
+    int read_errno = read_error ? errno : 0;
+    int incomplete = !feof(fp);
     int close_error = fclose(fp);
 
-    if (length == 0 || failed || close_error) {
+    if (read_error) {
+        log_warn("Cannot read %s: %s (errno=%d)", path, strerror(read_errno), read_errno);
+        return -1;
+    }
+
+    if (close_error) {
+        int err = errno;
+        log_warn("Cannot close %s: %s (errno=%d)", path, strerror(err), err);
+        return -1;
+    }
+
+    if (length == 0 || incomplete) {
+        log_warn("Empty or incomplete content in %s", path);
         return -1;
     }
 
@@ -155,6 +175,7 @@ int procfs_read_stat(pid_t pid, procfs_stat_t *stat) {
     char *ptr = strrchr(buffer, ')');
 
     if (ptr == NULL || ptr[1] != ' ') {
+        log_warn("Invalid process name field in %s", path);
         return -1;
     }
 
@@ -185,6 +206,7 @@ int procfs_read_stat(pid_t pid, procfs_stat_t *stat) {
         }
 
         if (value != NULL && procfs_parse_u64(ptr, PROCFS_FORMAT_FIELD, value) != 0) {
+            log_warn("Invalid metric field %zu in %s", position, path);
             stat->metrics_valid = false;
         }
 #endif
@@ -197,9 +219,15 @@ int procfs_read_stat(pid_t pid, procfs_stat_t *stat) {
         }
 
         if (*ptr == '\0') {
+            log_warn("Missing stat fields in %s", path);
             return -1;
         }
     }
 
-    return procfs_parse_u64(ptr, PROCFS_FORMAT_FIELD, &stat->starttime);
+    if (procfs_parse_u64(ptr, PROCFS_FORMAT_FIELD, &stat->starttime) != 0) {
+        log_warn("Invalid process start time in %s", path);
+        return -1;
+    }
+
+    return 0;
 }

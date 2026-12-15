@@ -1,9 +1,11 @@
 #include "collector_fd.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <dirent.h>
 #include <errno.h>
 #include <unistd.h>
+#include <string.h>
 
 typedef enum {
     METRIC_FD_OPEN,
@@ -49,6 +51,8 @@ static int fd_collect(const process_sample_t *sample, metric_group_t *group) {
     DIR *dir = opendir(path);
 
     if (dir == NULL) {
+        int err = errno;
+        log_warn("Cannot open %s: %s (errno=%d)", path, strerror(err), err);
         return -1;
     }
 
@@ -66,7 +70,14 @@ static int fd_collect(const process_sample_t *sample, metric_group_t *group) {
     int read_error = errno;
     int close_error = closedir(dir);
 
-    if (read_error || close_error) {
+    if (read_error) {
+        log_warn("Cannot read %s: %s (errno=%d)", path, strerror(read_error), read_error);
+        return -1;
+    }
+
+    if (close_error) {
+        int err = errno;
+        log_warn("Cannot close %s: %s (errno=%d)", path, strerror(err), err);
         return -1;
     }
 

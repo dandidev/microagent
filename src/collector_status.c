@@ -1,8 +1,10 @@
 #include "collector_status.h"
 #include "procfs.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 
 typedef enum {
     METRIC_FD_SIZE,
@@ -120,6 +122,8 @@ static int status_collect(const process_sample_t *sample, metric_group_t *group)
     FILE *fp = fopen(path, "r");
 
     if (fp == NULL) {
+        int err = errno;
+        log_warn("Cannot open %s: %s (errno=%d)", path, strerror(err), err);
         return -1;
     }
 
@@ -147,9 +151,26 @@ static int status_collect(const process_sample_t *sample, metric_group_t *group)
     }
 
     int read_error = ferror(fp);
+    int read_errno = read_error ? errno : 0;
     int close_error = fclose(fp);
 
-    return (!read_error && !close_error && group->valid) ? 0 : -1;
+    if (read_error) {
+        log_warn("Cannot read %s: %s (errno=%d)", path, strerror(read_errno), read_errno);
+        return -1;
+    }
+
+    if (close_error) {
+        int err = errno;
+        log_warn("Cannot close %s: %s (errno=%d)", path, strerror(err), err);
+        return -1;
+    }
+
+    if (!group->valid) {
+        log_warn("No valid metrics in %s", path);
+        return -1;
+    }
+
+    return 0;
 }
 
 const collector_t collector_status = {
