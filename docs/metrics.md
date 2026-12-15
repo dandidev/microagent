@@ -4,6 +4,9 @@ With all four collectors enabled, MicroAgent can emit the following 33 metrics f
 
 The **semantic type** describes how to interpret the sample. A gauge is a current value. A counter is a cumulative process quantity as classified by MicroAgent. Use the same process identity when comparing counter samples. In particular, cancelled writes are the kernel's accounting value and should be interpreted alongside write bytes. The Prometheus encoder emits sample lines without `# HELP` or `# TYPE` records. The types below describe semantics rather than emitted metadata.
 
+See [process visibility and permissions](usage.md#process-visibility-and-permissions)
+for permission requirements and partial metric collection.
+
 ## STATUS — 20 metrics
 
 Source: `/proc/PID/status`. Memory fields reported as `kB` by procfs are multiplied by 1024 and exported as bytes.

@@ -102,6 +102,42 @@ STDOUT uses the same sample format as the HTTP outputs and writes operational lo
 ```sh
 ./microagent --output stdout > metrics.txt
 ```
+## Process visibility and permissions
+
+MicroAgent reads process information from Linux procfs (`/proc`). A process being visible does not necessarily mean that all of its procfs entries are accessible.
+
+When running MicroAgent in a container:
+
+- Use `pid: service:<application>` to share the monitored application's PID namespace.
+- Use `pid: host` when monitoring host processes.
+- PID namespace sharing does not grant additional access permissions.
+
+When monitoring a process owned by another user, access to entries such as `/proc/PID/io` and `/proc/PID/fd` may be restricted.
+
+Running MicroAgent with the same UID and GID as the monitored process can resolve permission issues. For example, in Docker Compose:
+
+```yaml
+user: "1000:985"
+```
+
+Replace these values with the appropriate numeric UID and GID. Access also depends on kernel security checks, process attributes, user namespaces, and security policies.
+
+Use the minimum permissions required. Privileged mode and additional capabilities should not be enabled by default.
+
+### Partial metric collection
+
+A collector failure does not prevent other collectors from providing metrics. MicroAgent continues to emit successfully collected metric groups.
+
+Permission failures are reported with the affected procfs path, error description, and numeric errno:
+
+```text
+[WARN] Cannot open /proc/12345/io: Permission denied (errno=13)
+[WARN] io collection failed
+```
+
+In this example, I/O metrics are omitted while other accessible metric groups remain available.
+
+Missing metrics should not be interpreted as zero values.
 
 ## Integration examples
 
@@ -110,6 +146,8 @@ STDOUT uses the same sample format as the HTTP outputs and writes operational lo
 | [Sidecar](../examples/sidecar/compose.yaml) | Application and MicroAgent sharing a PID namespace, with an existing backend on the host. |
 | [Standalone](../examples/standalone/compose.yaml) | Demo application, MicroAgent, and VictoriaMetrics. |
 | [Multiple](../examples/multiple/compose.yaml) | Independently monitored applications using one backend. |
+| [VictoriaMetrics and Grafana](../examples/victoriametrics/README.md) | HTTP Push and HTTP Pull monitoring with a provisioned Grafana dashboard. |
+| [Prometheus and Grafana](../examples/prometheus/README.md) | HTTP Pull monitoring with a provisioned Grafana dashboard. |
 | [Telegraf](../examples/telegraf/README.md) | MicroAgent pushes to Telegraf, which caches the latest series values for VictoriaMetrics to scrape. |
 
 The sidecar examples use `pid: service:<application>` to share the monitored application's PID namespace without privileged mode. If its namespace's PID 1 terminates, the namespace's other processes terminate too. Start the application and sidecar again. Restarting only the sidecar does not interrupt the monitored application.
