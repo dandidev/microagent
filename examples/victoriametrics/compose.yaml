@@ -3,7 +3,7 @@ services:
     build: ../demo
 
   microagent-push:
-    image: ghcr.io/dandidev/microagent:0.2.0-http-push
+    image: ghcr.io/dandidev/microagent:${MICROAGENT_VERSION:-0.2.0}-http-push
     pid: "service:demo"
     depends_on:
       - demo
@@ -17,7 +17,7 @@ services:
       MICROAGENT_INTERVAL: "1000"
 
   microagent-pull:
-    image: ghcr.io/dandidev/microagent:0.2.0-http-pull
+    image: ghcr.io/dandidev/microagent:${MICROAGENT_VERSION:-0.2.0}-http-pull
     pid: "service:demo"
     depends_on:
       - demo
@@ -29,7 +29,7 @@ services:
       MICROAGENT_LISTEN_ADDRESS: "0.0.0.0"
 
   victoriametrics:
-    image: victoriametrics/victoria-metrics:${VM_VERSION:-latest}
+    image: victoriametrics/victoria-metrics:${VM_VERSION:-v1.157.0}
     ports:
       - "127.0.0.1:8428:8428"
     volumes:
@@ -41,7 +41,7 @@ services:
       - -promscrape.config=/etc/victoriametrics/scrape.yaml
 
   grafana:
-    image: grafana/grafana:${GRAFANA_VERSION:-latest}
+    image: grafana/grafana:${GRAFANA_VERSION:-13.4.0}
     depends_on:
       - victoriametrics
     ports:

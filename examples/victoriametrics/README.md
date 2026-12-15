@@ -1,6 +1,8 @@
-# VictoriaMetrics and Grafana
+# MicroAgent with VictoriaMetrics and Grafana
 
-A small local integration example using the existing demo workload. Two MicroAgent sidecars monitor the same process, one using HTTP Push and one using HTTP Pull. VictoriaMetrics stores both streams; Grafana provisions the shared dashboard automatically.
+This example monitors the existing demo application with two MicroAgent sidecars, one using HTTP Push and one using HTTP Pull. VictoriaMetrics stores both streams; Grafana uses the shared Process Overview dashboard.
+
+## Run
 
 From this directory:
 
@@ -8,14 +10,45 @@ From this directory:
 docker compose up -d --build
 ```
 
-Open <http://localhost:3000/d/microagent-process/microagent-process-overview> (initial Grafana login: `admin` / `admin`; change the password when prompted). Select `push` or `pull` in the Instance filter. The VictoriaMetrics UI is at <http://localhost:8428/vmui/> and scrape status at <http://localhost:8428/targets>.
+Open [Grafana](http://localhost:3000/d/microagent-process/microagent-process-overview) (initial login `admin` / `admin`; change the password when prompted).
 
-Check that each instance supplies 33 series in VMUI:
+Select `push` or `pull` in the Instance filter.
+
+Additional endpoints:
+
+- [VictoriaMetrics UI](http://localhost:8428/vmui/)
+- [Scrape targets](http://localhost:8428/targets)
+
+Check that each instance supplies 33 metrics when all collectors succeed:
 
 ```promql
 count by (instance) ({__name__=~"microagent_.*"})
 ```
 
-Both agents use the published 0.2.0 images. Backend image tags can be overridden with `VM_VERSION` and `GRAFANA_VERSION` in `.env`; pin validated tags before publishing this example. The example uses a dedicated bridge and loopback-only published ports. It is intended for local testing, not untrusted network access. No host PID namespace or elevated capabilities are required. If the demo container is recreated, recreate its sidecars too.
+## Configuration
 
-Stop with `docker compose down`. Add `-v` only to intentionally remove stored metrics and Grafana data.
+The example uses the following tested image versions by default:
+
+| Component | Environment variable | Default |
+|---|---|---|
+| MicroAgent | `MICROAGENT_VERSION` | `0.2.0` |
+| VictoriaMetrics | `VM_VERSION` | `v1.157.0` |
+| Grafana | `GRAFANA_VERSION` | `13.4.0` |
+
+Versions can be overridden through environment variables or a local `.env` file.
+
+The example uses a shared PID namespace with the demo, not the host. No elevated capabilities are required. If the demo container is recreated, recreate its sidecars too.
+
+The bridge name follows the local firewall naming convention. HTTP endpoints published to the host are loopback-only. This is a local demonstration, not a production security configuration.
+
+VictoriaMetrics retains data for one month. Data volumes persist after shutdown.
+
+The Grafana host port is shared with the Prometheus example; stop that example before starting this one.
+
+## Stop
+
+```sh
+docker compose down
+```
+
+Add `-v` only to intentionally remove stored metrics and Grafana data.
