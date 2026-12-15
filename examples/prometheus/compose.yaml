@@ -1,0 +1,44 @@
+services:
+  demo:
+    build: ../demo
+  microagent-pull:
+    image: ghcr.io/dandidev/microagent:0.2.0-http-pull
+    pid: service:demo
+    depends_on:
+    - demo
+    environment:
+      MICROAGENT_PROCESS: demo
+      MICROAGENT_HOSTNAME: demo
+      MICROAGENT_SERVICE: demo
+      MICROAGENT_INSTANCE: pull
+      MICROAGENT_LISTEN_ADDRESS: 0.0.0.0
+  prometheus:
+    image: prom/prometheus:${PROMETHEUS_VERSION:-latest}
+    ports:
+    - 127.0.0.1:9090:9090
+    volumes:
+    - metrics-data:/prometheus
+    - ./prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+    command:
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --storage.tsdb.retention.time=1d
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-13.4.0}
+    depends_on:
+    - prometheus
+    ports:
+    - 127.0.0.1:3000:3000
+    volumes:
+    - grafana-data:/var/lib/grafana
+    - ./datasource.yaml:/etc/grafana/provisioning/datasources/microagent.yaml:ro
+    - ./dashboards.yaml:/etc/grafana/provisioning/dashboards/microagent.yaml:ro
+    - ../../dashboards/grafana:/var/lib/grafana/dashboards:ro
+volumes:
+  metrics-data: null
+  grafana-data: null
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-trusted-map
