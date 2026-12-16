@@ -25,6 +25,17 @@ flowchart TD
     O -->|"http-pull"| R["Reply to scraper"]
     O -->|"stdout"| W["Write to standard output"]
 ```
+## Grafana dashboard
+
+MicroAgent provides a reusable Grafana dashboard for process monitoring,
+with ready-to-use Docker Compose examples for VictoriaMetrics and Prometheus.
+
+![MicroAgent Process Overview](dashboards/grafana/microagent-process.jpg)
+
+- [VictoriaMetrics and Grafana](examples/victoriametrics/)
+  — HTTP Push and HTTP Pull.
+- [Prometheus and Grafana](examples/prometheus/)
+  — HTTP Pull.
 
 ## Quick start from source
 
