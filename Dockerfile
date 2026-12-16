@@ -69,6 +69,7 @@ RUN set -eu; cd /tmp; \
     fi
 
 FROM scratch
+LABEL org.opencontainers.image.description="Minimal-footprint Linux process monitoring for embedded systems, containers, and resource-constrained environments."
 
 COPY --from=builder /build/microagent /microagent
 COPY --from=builder /licenses/ /licenses/

@@ -24,6 +24,7 @@ jobs:
         run: |
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "IMAGE_DESCRIPTION=Minimal-footprint Linux process monitoring for embedded systems, containers, and resource-constrained environments." >> "$GITHUB_ENV"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -141,6 +142,9 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+            org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
+          annotations: |
+            index:org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
 
       - name: Build and publish http-pull images
         uses: docker/build-push-action@v7
@@ -159,6 +163,9 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+            org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
+          annotations: |
+            index:org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
 
       - name: Publish GitHub Release
         env:
