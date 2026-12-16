@@ -4,6 +4,9 @@ With all four collectors enabled, MicroAgent can emit the following 33 metrics f
 
 The **semantic type** describes how to interpret the sample. A gauge is a current value. A counter is a cumulative process quantity as classified by MicroAgent. Use the same process identity when comparing counter samples. In particular, cancelled writes are the kernel's accounting value and should be interpreted alongside write bytes. The Prometheus encoder emits sample lines without `# HELP` or `# TYPE` records. The types below describe semantics rather than emitted metadata.
 
+See [process visibility and permissions](usage.md#process-visibility-and-permissions)
+for permission requirements and partial metric collection.
+
 ## STATUS — 20 metrics
 
 Source: `/proc/PID/status`. Memory fields reported as `kB` by procfs are multiplied by 1024 and exported as bytes.
@@ -68,3 +71,14 @@ Source: `/proc/PID/io`. Values are exported in the units reported by the kernel.
 Every sample has `host`, `process`, and `pid` labels, in that order. `host` is the configured source hostname, `process` is the monitored process name, and `pid` identifies the sampled instance. Configured `service` and `instance` labels follow in that order when present. Label values escape backslash, double quote, and newline. The same encoder produces the payload for all three outputs.
 
 Kernel references: [status fields](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html), [stat fields](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html), [I/O accounting](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html), and [descriptor directory](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html).
+
+## Memory accounting accuracy
+
+Linux procfs reports approximate memory accounting values.
+`VmRSS` and `VmHWM` may fluctuate, and the reported high-water
+mark is not guaranteed to be monotonically increasing.
+
+MicroAgent reports the kernel-provided values without smoothing
+or maintaining an artificial maximum.
+
+See [proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html).

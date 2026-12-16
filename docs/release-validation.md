@@ -1,4 +1,4 @@
-# MicroAgent 0.2.0 release validation
+# MicroAgent release validation
 
 ## HTTP Pull resource protection
 
