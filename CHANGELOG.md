@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.1]
+
+### Added
+
+- Reusable Grafana dashboard for process monitoring.
+- VictoriaMetrics and Grafana integration example with HTTP Push and HTTP Pull.
+- Prometheus and Grafana integration example with HTTP Pull.
+- Automatic Grafana datasource and dashboard provisioning.
+- Detailed collector and procfs error diagnostics, including file paths, error descriptions, and numeric errno values where applicable.
+- Documentation for process visibility, procfs permissions, UID/GID configuration, and partial metric collection.
+- Documentation for Linux procfs memory accounting limitations.
+
+### Changed
+
+- Pinned tested container image versions in the new monitoring examples, with environment variable overrides.
+- Reorganized the main README around Docker quick start, integration examples, and Grafana dashboard usage.
+- Simplified documentation and removed redundant release-specific references.
+
+### Fixed
+
+- Build artifact ignore rules that excluded Grafana dashboard files.
+
+### Validation
+
+- Verified permission error diagnostics and partial metric collection.
+- Confirmed that reported HWM fluctuations originate from Linux procfs.
+- Completed a nearly 12-hour functional stability test with HTTP Push and HTTP Pull monitoring the same demo process.
+- Both output modes consistently reported all 33 metrics, with no container restarts or WARN/ERROR messages.
 
 ## [0.2.0]
 
@@ -17,7 +45,7 @@
 ### Changed
 
 - Release archives and images are profile-qualified. Pull plus STDOUT builds now default to HTTP Pull.
-- Renamed the HTTP output to `http-push` and its build flag to `WITH_OUTPUT_HTTP_PUSH`. See [migration from v0.1.0](docs/usage.md#migration-from-v010).
+- Renamed the HTTP output to `http-push` and its build flag to `WITH_OUTPUT_HTTP_PUSH`. See [migration from v0.1.0](https://github.com/dandidev/microagent/blob/v0.2.0/docs/usage.md#migration-from-v010).
 - Unified output selection, triggering, and configuration through compiled module descriptors and option tables. Compiled-out module settings are no longer available.
 - Unified process sampling and reused the validated STAT observation for STAT metrics while retaining the final identity check.
 - Simplified Prometheus label assembly while preserving metric names and payload semantics.

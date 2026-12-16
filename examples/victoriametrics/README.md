@@ -27,15 +27,13 @@ count by (instance) ({__name__=~"microagent_.*"})
 
 ## Configuration
 
-The example uses the following tested image versions by default:
+Image versions are pinned in [compose.yaml](compose.yaml) and can be overridden through environment variables or a local `.env` file.
 
-| Component | Environment variable | Default |
-|---|---|---|
-| MicroAgent | `MICROAGENT_VERSION` | `0.2.0` |
-| VictoriaMetrics | `VM_VERSION` | `v1.157.0` |
-| Grafana | `GRAFANA_VERSION` | `13.4.0` |
-
-Versions can be overridden through environment variables or a local `.env` file.
+| Component | Environment variable |
+| --- | --- |
+| MicroAgent | `MICROAGENT_VERSION` |
+| VictoriaMetrics | `VM_VERSION` |
+| Grafana | `GRAFANA_VERSION` |
 
 The example uses a shared PID namespace with the demo, not the host. No elevated capabilities are required. If the demo container is recreated, recreate its sidecars too.
 

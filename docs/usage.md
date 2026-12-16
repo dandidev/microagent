@@ -1,7 +1,5 @@
 # Usage and deployment
 
-This guide describes MicroAgent v0.2.0. For a v0.1.0 binary or image, use the [v0.1.0 README](https://github.com/dandidev/microagent/blob/v0.1.0/README.md).
-
 ## Configuration
 
 MicroAgent loads defaults, then environment variables, then CLI arguments. Each level overrides valid values from the previous level. An invalid environment value fails startup even if a CLI argument would override it. Use CLI options as separate name and value arguments. Run `./microagent --help` or `./microagent --version` on its own.
@@ -102,6 +100,7 @@ STDOUT uses the same sample format as the HTTP outputs and writes operational lo
 ```sh
 ./microagent --output stdout > metrics.txt
 ```
+
 ## Process visibility and permissions
 
 MicroAgent reads process information from Linux procfs (`/proc`). A process being visible does not necessarily mean that all of its procfs entries are accessible.
@@ -141,16 +140,9 @@ Missing metrics should not be interpreted as zero values.
 
 ## Integration examples
 
-| Example | Use |
-| --- | --- |
-| [Sidecar](../examples/sidecar/compose.yaml) | Application and MicroAgent sharing a PID namespace, with an existing backend on the host. |
-| [Standalone](../examples/standalone/compose.yaml) | Demo application, MicroAgent, and VictoriaMetrics. |
-| [Multiple](../examples/multiple/compose.yaml) | Independently monitored applications using one backend. |
-| [VictoriaMetrics and Grafana](../examples/victoriametrics/README.md) | HTTP Push and HTTP Pull monitoring with a provisioned Grafana dashboard. |
-| [Prometheus and Grafana](../examples/prometheus/README.md) | HTTP Pull monitoring with a provisioned Grafana dashboard. |
-| [Telegraf](../examples/telegraf/README.md) | MicroAgent pushes to Telegraf, which caches the latest series values for VictoriaMetrics to scrape. |
+See the [Docker Compose examples](../README.md#docker-compose-examples) for available integrations and quick-start instructions.
 
-The sidecar examples use `pid: service:<application>` to share the monitored application's PID namespace without privileged mode. If its namespace's PID 1 terminates, the namespace's other processes terminate too. Start the application and sidecar again. Restarting only the sidecar does not interrupt the monitored application.
+The sidecar examples share the monitored application's PID namespace without privileged mode. If the namespace's PID 1 terminates, the namespace's other processes terminate too. Start the application and sidecar again. Restarting only the sidecar does not interrupt the monitored application.
 
 ### Demo image
 
@@ -171,15 +163,3 @@ docker compose up
 ```
 
 Open the VictoriaMetrics UI at `http://localhost:8428/vmui/`.
-
-## Migration from v0.1.0
-
-- Replace `--output http` with `--output http-push` and `MICROAGENT_OUTPUT=http` with `MICROAGENT_OUTPUT=http-push`.
-- Replace `WITH_OUTPUT_HTTP` with `WITH_OUTPUT_HTTP_PUSH` in Make invocations, Docker build arguments, and build automation.
-- Remove Push CLI settings from builds that omit Push. Those builds ignore Push environment settings.
-- Keep existing target host, port, and path names for Push builds. Push remains the default when compiled in.
-
-- Pull plus STDOUT builds now default to HTTP Pull. Set `--output stdout` or `MICROAGENT_OUTPUT=stdout` to retain STDOUT.
-- Choose an explicit HTTP Push or HTTP Pull release profile when upgrading a published archive or image.
-
-See the [v0.2.0 changelog](../CHANGELOG.md#020) for the rest of the 0.2.0 changes.

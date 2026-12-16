@@ -2,7 +2,7 @@ services:
   demo:
     build: ../demo
   microagent-pull:
-    image: ghcr.io/dandidev/microagent:${MICROAGENT_VERSION:-0.2.0}-http-pull
+    image: ghcr.io/dandidev/microagent:${MICROAGENT_VERSION:-0.2.1}-http-pull
     pid: service:demo
     depends_on:
     - demo
